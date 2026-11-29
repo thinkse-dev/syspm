@@ -78,7 +78,7 @@ A binding maps an IRI to an origin. It never changes a constraint. If the bound 
 
 Bindings shared with a project or workspace are shared resolution data (section 1). A binding that refers to a machine-local absolute path is local configuration and is never written into shared data.
 
-An override is a separate, explicit record that accepts a version the constraint rejects, and it gives a reason. It is always reported, and a binding never implies one. Its format is specified with the binding format.
+An override is a separate, explicit record that accepts a version the constraint rejects, and it gives a reason. It is always reported, and a binding never implies one. Bindings and overrides are specified in [sources.md](sources.md).
 
 ## 6. Exported namespaces
 
@@ -96,7 +96,7 @@ Whether `index` matches the elements the files declare needs a model parser, so 
 
 A project's requirement on the standard library is the set of its usages whose IRIs denote standard library projects. They're checked against the identities and versions that the selected standard-library provider set declares. A constraint that the selected version doesn't meet fails before any modeling tool runs.
 
-How a provider set declares which IRIs it provides is part of that set's tool-neutral description.
+How a provider set declares which IRIs it provides is part of that set's tool-neutral description ([sources.md](sources.md) section 4).
 
 ## 8. Properties the schema doesn't define
 

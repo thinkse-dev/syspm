@@ -1,0 +1,49 @@
+{
+  "bindings": [
+    {
+      "iri": "https://example.invalid/libs/gauge.kpar",
+      "origin": {
+        "git": {
+          "subdirectory": ".",
+          "tag": "v0.1.1",
+          "url": "https://example.invalid/gauge.git"
+        }
+      }
+    },
+    {
+      "iri": "https://example.invalid/libs/shared.kpar",
+      "kind": "live",
+      "origin": {
+        "path": "libs/shared"
+      }
+    },
+    {
+      "iri": "https://example.invalid/libs/unused.kpar",
+      "kind": "captured",
+      "origin": {
+        "path": "vendor/unused"
+      }
+    }
+  ],
+  "format": "project-sources-v1",
+  "overrides": [
+    {
+      "accept": "0.1.1",
+      "constraint": "0.1.0",
+      "iri": "https://example.invalid/libs/gauge.kpar",
+      "reason": "Needs the 0.1.1 bug fix before 0.2.0 is released",
+      "usedBy": "apps/test-rig"
+    }
+  ],
+  "providerSet": {
+    "path": "providers/kerml-1.1-dev.json",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+  },
+  "rootBindings": [],
+  "rootProviderSets": [],
+  "roots": [
+    "apps/test-rig",
+    "apps/vehicle",
+    "libs/shared"
+  ]
+}

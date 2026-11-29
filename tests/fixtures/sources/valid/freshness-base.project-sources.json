@@ -1,0 +1,39 @@
+{
+  "bindings": [
+    {
+      "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+      "kind": "live",
+      "origin": {
+        "path": "libs/component-library"
+      }
+    },
+    {
+      "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+      "origin": {
+        "git": {
+          "subdirectory": "libs/gauge-library",
+          "tag": "v0.1.0",
+          "url": "https://example.invalid/upstream.git"
+        }
+      }
+    },
+    {
+      "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+      "kind": "captured",
+      "origin": {
+        "path": "vendor/units-library"
+      }
+    }
+  ],
+  "format": "project-sources-v1",
+  "overrides": [],
+  "providerSet": {
+    "path": "providers/example-set-a.provider-set.json",
+    "sha256": "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+  },
+  "rootBindings": [],
+  "rootProviderSets": [],
+  "roots": [
+    "."
+  ]
+}

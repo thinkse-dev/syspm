@@ -1,0 +1,1377 @@
+{
+  "_comment": "Vectors for project-sources-v1 and provider-set-v1 (docs/specs/sources.md). 'valid' documents are files in valid/, in the fixed text; each must validate and be rewritten byte for byte. 'invalid' vectors are a valid document with patch operations (set, remove, rename, append; written out in the fixed text without re-sorting), raw 'text', or 'hex'. 'expected' lists every error as [code, RFC 6901 pointer], written by hand. 'rootBindings' and 'rootProviderSets' give one root its own bindings and provider-set selection (docs/specs/sources.md sections 2 and 4).",
+  "sources": {
+    "valid": [
+      {
+        "name": "freshness-base",
+        "file": "freshness-base.project-sources.json",
+        "shows": "The base workspace of most invalid vectors: a live and a captured path binding, a Git binding at a tag, a provider-set selection."
+      },
+      {
+        "name": "multi-root",
+        "file": "multi-root.project-sources.json",
+        "shows": "Three roots, an override for a root, a Git binding at a tag in the repository root, an unused binding."
+      },
+      {
+        "name": "root-overrides",
+        "file": "root-overrides.project-sources.json",
+        "shows": "Root bindings for one IRI in two roots (a Git commit and a captured path), a root binding with no workspace binding, a root selection of null and one of another description. The SHA-256 values are illustrative."
+      },
+      {
+        "name": "minimal",
+        "file": "minimal.project-sources.json",
+        "shows": "One root, nothing else."
+      },
+      {
+        "name": "all-origins",
+        "file": "all-origins.project-sources.json",
+        "shows": "An archive binding by URL, a scp-like Git URL at a branch, and an override whose usedBy is a package IRI. The SHA-256 values are illustrative."
+      }
+    ],
+    "invalid": [
+      {
+        "name": "number",
+        "shows": "shared-formats.md section 3: no JSON numbers",
+        "base": "minimal",
+        "text": "{\n  \"bindings\": [],\n  \"format\": \"project-sources-v1\",\n  \"overrides\": [],\n  \"providerSet\": 0,\n  \"roots\": [\n    \".\"\n  ]\n}\n",
+        "expected": [
+          [
+            "number-not-allowed",
+            ""
+          ]
+        ]
+      },
+      {
+        "name": "lock-format-in-sources",
+        "shows": "shared-formats.md section 4: a lock is not a sources file",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "format"
+            ],
+            "value": "project-lock-v1"
+          }
+        ],
+        "expected": [
+          [
+            "unsupported-format",
+            ""
+          ]
+        ]
+      },
+      {
+        "name": "unknown-top-property",
+        "shows": "shared-formats.md section 4, sources.md section 1",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "lockfile"
+            ],
+            "value": ".project-lock.json"
+          }
+        ],
+        "expected": [
+          [
+            "unknown-property",
+            "/lockfile"
+          ]
+        ]
+      },
+      {
+        "name": "missing-provider-set",
+        "shows": "sources.md section 1: providerSet is required; null means none",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "providerSet"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/providerSet"
+          ]
+        ]
+      },
+      {
+        "name": "empty-roots",
+        "shows": "shared-formats.md section 2, sources.md section 1: at least one root",
+        "base": "minimal",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "roots"
+            ],
+            "value": []
+          }
+        ],
+        "expected": [
+          [
+            "invalid-value",
+            "/roots"
+          ]
+        ]
+      },
+      {
+        "name": "duplicate-root",
+        "shows": "shared-formats.md section 2: roots are a set",
+        "base": "minimal",
+        "patch": [
+          {
+            "op": "append",
+            "path": [
+              "roots"
+            ],
+            "value": "."
+          }
+        ],
+        "expected": [
+          [
+            "duplicate-entry",
+            "/roots/1"
+          ]
+        ]
+      },
+      {
+        "name": "absolute-root",
+        "shows": "shared-formats.md section 6",
+        "base": "minimal",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "roots",
+              0
+            ],
+            "value": "/home/someone/model"
+          }
+        ],
+        "expected": [
+          [
+            "absolute-path",
+            "/roots/0"
+          ]
+        ]
+      },
+      {
+        "name": "binding-without-iri",
+        "shows": "sources.md section 2",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "bindings",
+              0,
+              "iri"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/bindings/0/iri"
+          ]
+        ]
+      },
+      {
+        "name": "binding-empty-iri",
+        "shows": "sources.md section 2: an IRI is a non-empty string",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              0,
+              "iri"
+            ],
+            "value": ""
+          }
+        ],
+        "expected": [
+          [
+            "invalid-value",
+            "/bindings/0/iri"
+          ]
+        ]
+      },
+      {
+        "name": "binding-without-origin",
+        "shows": "sources.md section 2",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "bindings",
+              0,
+              "origin"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/bindings/0/origin"
+          ]
+        ]
+      },
+      {
+        "name": "path-binding-without-kind",
+        "shows": "sources.md section 2: a path binding states live or captured",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "bindings",
+              2,
+              "kind"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/bindings/2/kind"
+          ]
+        ]
+      },
+      {
+        "name": "provisional-mode-name",
+        "shows": "sources.md section 2: the property is kind, not mode",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "rename",
+            "path": [
+              "bindings",
+              2,
+              "kind"
+            ],
+            "to": "mode"
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/bindings/2/kind"
+          ],
+          [
+            "unknown-property",
+            "/bindings/2/mode"
+          ]
+        ]
+      },
+      {
+        "name": "invalid-kind",
+        "shows": "sources.md section 2",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              0,
+              "kind"
+            ],
+            "value": "editable"
+          }
+        ],
+        "expected": [
+          [
+            "invalid-value",
+            "/bindings/0/kind"
+          ]
+        ]
+      },
+      {
+        "name": "kind-on-git",
+        "shows": "sources.md section 2: Git is always captured",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "kind"
+            ],
+            "value": "live"
+          }
+        ],
+        "expected": [
+          [
+            "property-not-allowed",
+            "/bindings/1/kind"
+          ]
+        ]
+      },
+      {
+        "name": "kind-on-archive",
+        "shows": "sources.md section 2: an archive is always captured",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "kind"
+            ],
+            "value": "captured"
+          }
+        ],
+        "expected": [
+          [
+            "property-not-allowed",
+            "/bindings/1/kind"
+          ]
+        ]
+      },
+      {
+        "name": "git-without-ref",
+        "shows": "sources.md section 2: a Git request names commit, tag or branch",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "git",
+              "tag"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "invalid-origin",
+            "/bindings/1/origin/git"
+          ]
+        ]
+      },
+      {
+        "name": "git-tag-and-branch",
+        "shows": "sources.md section 2: exactly one of them",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "git",
+              "branch"
+            ],
+            "value": "main"
+          }
+        ],
+        "expected": [
+          [
+            "invalid-origin",
+            "/bindings/1/origin/git"
+          ]
+        ]
+      },
+      {
+        "name": "git-short-commit",
+        "shows": "shared-formats.md section 6, sources.md section 2: a commit is the full id",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "git",
+              "tag"
+            ]
+          },
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "git",
+              "commit"
+            ],
+            "value": "cc80556"
+          }
+        ],
+        "expected": [
+          [
+            "invalid-commit",
+            "/bindings/1/origin/git/commit"
+          ]
+        ]
+      },
+      {
+        "name": "git-empty-tag",
+        "shows": "sources.md section 2",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "git",
+              "tag"
+            ],
+            "value": ""
+          }
+        ],
+        "expected": [
+          [
+            "invalid-value",
+            "/bindings/1/origin/git/tag"
+          ]
+        ]
+      },
+      {
+        "name": "git-without-subdirectory",
+        "shows": "sources.md section 2: subdirectory is required, \".\" for the repository root",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "git",
+              "subdirectory"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/bindings/1/origin/git/subdirectory"
+          ]
+        ]
+      },
+      {
+        "name": "git-credentials",
+        "shows": "shared-formats.md section 6",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "git",
+              "url"
+            ],
+            "value": "https://user:token@example.invalid/upstream.git"
+          }
+        ],
+        "expected": [
+          [
+            "credentials-in-url",
+            "/bindings/1/origin/git/url"
+          ]
+        ]
+      },
+      {
+        "name": "archive-path-and-url",
+        "shows": "sources.md section 2: one of path and url",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "archive",
+              "path"
+            ],
+            "value": "vendor/b.kpar"
+          }
+        ],
+        "expected": [
+          [
+            "invalid-origin",
+            "/bindings/1/origin/archive"
+          ]
+        ]
+      },
+      {
+        "name": "archive-without-sha256",
+        "shows": "sources.md section 2: an archive binding is pinned by the SHA-256 of its bytes",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "archive",
+              "sha256"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/bindings/1/origin/archive/sha256"
+          ]
+        ]
+      },
+      {
+        "name": "archive-short-sha256",
+        "shows": "sources.md section 2",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "archive",
+              "sha256"
+            ],
+            "value": "9f86d081"
+          }
+        ],
+        "expected": [
+          [
+            "invalid-digest",
+            "/bindings/1/origin/archive/sha256"
+          ]
+        ]
+      },
+      {
+        "name": "archive-file-url",
+        "shows": "shared-formats.md section 6: a file URL is a machine path",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              1,
+              "origin",
+              "archive",
+              "url"
+            ],
+            "value": "file:///home/someone/b.kpar"
+          }
+        ],
+        "expected": [
+          [
+            "local-url",
+            "/bindings/1/origin/archive/url"
+          ]
+        ]
+      },
+      {
+        "name": "two-origins",
+        "shows": "sources.md section 2: an origin has exactly one property",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "bindings",
+              0,
+              "origin",
+              "git"
+            ],
+            "value": {
+              "url": "https://example.invalid/c.git",
+              "subdirectory": ".",
+              "tag": "v1"
+            }
+          }
+        ],
+        "expected": [
+          [
+            "invalid-origin",
+            "/bindings/0/origin"
+          ]
+        ]
+      },
+      {
+        "name": "duplicate-binding",
+        "shows": "sources.md section 2: one binding per IRI",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "append",
+            "path": [
+              "bindings"
+            ],
+            "value": {
+              "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "kind": "captured",
+              "origin": {
+                "path": "vendor/copy"
+              }
+            }
+          }
+        ],
+        "expected": [
+          [
+            "duplicate-entry",
+            "/bindings/3"
+          ]
+        ]
+      },
+      {
+        "name": "override-without-reason",
+        "shows": "sources.md section 3, package-identity.md section 5: an override has a reason",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "overrides",
+              0,
+              "reason"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/overrides/0/reason"
+          ]
+        ]
+      },
+      {
+        "name": "override-empty-reason",
+        "shows": "sources.md section 3",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "overrides",
+              0,
+              "reason"
+            ],
+            "value": ""
+          }
+        ],
+        "expected": [
+          [
+            "invalid-value",
+            "/overrides/0/reason"
+          ]
+        ]
+      },
+      {
+        "name": "override-without-constraint",
+        "shows": "sources.md section 3: the original constraint is recorded",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "overrides",
+              0,
+              "constraint"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/overrides/0/constraint"
+          ]
+        ]
+      },
+      {
+        "name": "override-unknown-root",
+        "shows": "sources.md section 3: usedBy is a listed root or a package IRI",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "overrides",
+              0,
+              "usedBy"
+            ],
+            "value": "apps/missing"
+          }
+        ],
+        "expected": [
+          [
+            "unknown-root",
+            "/overrides/0/usedBy"
+          ]
+        ]
+      },
+      {
+        "name": "override-inexact-constraint",
+        "shows": "sources.md section 3: unsupported constraints never mismatch, so they are never overridden",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "overrides",
+              0,
+              "constraint"
+            ],
+            "value": "^1.3.0"
+          }
+        ],
+        "expected": [
+          [
+            "inexact-constraint",
+            "/overrides/0/constraint"
+          ]
+        ]
+      },
+      {
+        "name": "duplicate-override",
+        "shows": "sources.md section 3: one override per (usedBy, iri)",
+        "base": "all-origins",
+        "patch": [
+          {
+            "op": "append",
+            "path": [
+              "overrides"
+            ],
+            "value": {
+              "usedBy": "https://example.invalid/libs/a.kpar",
+              "iri": "https://example.invalid/libs/b.kpar",
+              "constraint": "1.3.0",
+              "accept": "1.1.0",
+              "reason": "Second thoughts"
+            }
+          }
+        ],
+        "expected": [
+          [
+            "duplicate-entry",
+            "/overrides/1"
+          ]
+        ]
+      },
+      {
+        "name": "provider-set-as-name",
+        "shows": "sources.md section 4: a selection is {path, sha256}, not a name",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "providerSet"
+            ],
+            "value": "example-stdlib-set-A"
+          }
+        ],
+        "expected": [
+          [
+            "invalid-type",
+            "/providerSet"
+          ]
+        ]
+      },
+      {
+        "name": "provider-set-without-sha256",
+        "shows": "sources.md section 4",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "providerSet",
+              "sha256"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/providerSet/sha256"
+          ]
+        ]
+      },
+      {
+        "name": "provider-set-url",
+        "shows": "sources.md section 4: path only in v1",
+        "base": "freshness-base",
+        "patch": [
+          {
+            "op": "rename",
+            "path": [
+              "providerSet",
+              "path"
+            ],
+            "to": "url"
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/providerSet/path"
+          ],
+          [
+            "unknown-property",
+            "/providerSet/url"
+          ]
+        ]
+      },
+      {
+        "name": "missing-root-bindings",
+        "shows": "sources.md section 1: rootBindings is required; [] means none",
+        "base": "minimal",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "rootBindings"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/rootBindings"
+          ]
+        ]
+      },
+      {
+        "name": "missing-root-provider-sets",
+        "shows": "sources.md section 1: rootProviderSets is required",
+        "base": "minimal",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "rootProviderSets"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/rootProviderSets"
+          ]
+        ]
+      },
+      {
+        "name": "root-binding-unknown-root",
+        "shows": "sources.md section 2: a root binding names a listed root",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "rootBindings",
+              0,
+              "root"
+            ],
+            "value": "apps/missing"
+          }
+        ],
+        "expected": [
+          [
+            "unknown-root",
+            "/rootBindings/0/root"
+          ]
+        ]
+      },
+      {
+        "name": "root-binding-without-root",
+        "shows": "sources.md section 2: a root binding has a root",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "rootBindings",
+              0,
+              "root"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/rootBindings/0/root"
+          ]
+        ]
+      },
+      {
+        "name": "root-binding-absolute-root",
+        "shows": "shared-formats.md section 6: a root binding's root is a workspace path",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "rootBindings",
+              0,
+              "root"
+            ],
+            "value": "/apps/test-rig"
+          }
+        ],
+        "expected": [
+          [
+            "absolute-path",
+            "/rootBindings/0/root"
+          ]
+        ]
+      },
+      {
+        "name": "root-binding-path-without-kind",
+        "shows": "sources.md section 2: a path root binding states live or captured",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "rootBindings",
+              1,
+              "kind"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/rootBindings/1/kind"
+          ]
+        ]
+      },
+      {
+        "name": "root-binding-kind-on-git",
+        "shows": "sources.md section 2: a Git root binding is always captured",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "rootBindings",
+              0,
+              "kind"
+            ],
+            "value": "captured"
+          }
+        ],
+        "expected": [
+          [
+            "property-not-allowed",
+            "/rootBindings/0/kind"
+          ]
+        ]
+      },
+      {
+        "name": "duplicate-root-binding",
+        "shows": "sources.md section 2: one root binding per root and IRI",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "append",
+            "path": [
+              "rootBindings"
+            ],
+            "value": {
+              "root": "apps/vehicle",
+              "iri": "https://example.invalid/libs/gauge.kpar",
+              "kind": "live",
+              "origin": {
+                "path": "libs/gauge"
+              }
+            }
+          }
+        ],
+        "expected": [
+          [
+            "duplicate-entry",
+            "/rootBindings/3"
+          ]
+        ]
+      },
+      {
+        "name": "root-binding-unknown-property",
+        "shows": "sources.md section 2: a root binding has only root, iri, origin and kind",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "rootBindings",
+              2,
+              "reason"
+            ],
+            "value": "x"
+          }
+        ],
+        "expected": [
+          [
+            "unknown-property",
+            "/rootBindings/2/reason"
+          ]
+        ]
+      },
+      {
+        "name": "root-selection-unknown-root",
+        "shows": "sources.md section 4: a root selection names a listed root",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "rootProviderSets",
+              1,
+              "root"
+            ],
+            "value": "apps/missing"
+          }
+        ],
+        "expected": [
+          [
+            "unknown-root",
+            "/rootProviderSets/1/root"
+          ]
+        ]
+      },
+      {
+        "name": "root-selection-without-provider-set",
+        "shows": "sources.md section 4: a root selection states its selection; null means none",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "rootProviderSets",
+              0,
+              "providerSet"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/rootProviderSets/0/providerSet"
+          ]
+        ]
+      },
+      {
+        "name": "root-selection-url",
+        "shows": "sources.md section 4: a root selection is a path, as the workspace selection is",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "rename",
+            "path": [
+              "rootProviderSets",
+              1,
+              "providerSet",
+              "path"
+            ],
+            "to": "url"
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/rootProviderSets/1/providerSet/path"
+          ],
+          [
+            "unknown-property",
+            "/rootProviderSets/1/providerSet/url"
+          ]
+        ]
+      },
+      {
+        "name": "duplicate-root-selection",
+        "shows": "sources.md section 4: one root selection per root",
+        "base": "root-overrides",
+        "patch": [
+          {
+            "op": "append",
+            "path": [
+              "rootProviderSets"
+            ],
+            "value": {
+              "root": "apps/vehicle",
+              "providerSet": null
+            }
+          }
+        ],
+        "expected": [
+          [
+            "duplicate-entry",
+            "/rootProviderSets/2"
+          ]
+        ]
+      }
+    ]
+  },
+  "providerSet": {
+    "valid": [
+      {
+        "name": "sysml-2026-05",
+        "file": "sysml-2026-05.provider-set.json",
+        "shows": "The real description of the pinned SysML v2 release (de1070ae): the 5 projects that have a usage IRI in the release, with Git origins and included-tree-v1 digests. Both implementations recompute the digests from a clone of the release."
+      },
+      {
+        "name": "example-set-a",
+        "file": "example-set-a.provider-set.json",
+        "shows": "A set that provides nothing."
+      },
+      {
+        "name": "units-set",
+        "file": "units-set.provider-set.json",
+        "shows": "A set providing one project from a workspace path."
+      }
+    ],
+    "invalid": [
+      {
+        "name": "sources-format-in-description",
+        "shows": "shared-formats.md section 4",
+        "base": "example-set-a",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "format"
+            ],
+            "value": "project-sources-v1"
+          }
+        ],
+        "expected": [
+          [
+            "unsupported-format",
+            ""
+          ]
+        ]
+      },
+      {
+        "name": "without-name",
+        "shows": "sources.md section 4",
+        "base": "example-set-a",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "name"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/name"
+          ]
+        ]
+      },
+      {
+        "name": "empty-name",
+        "shows": "sources.md section 4",
+        "base": "example-set-a",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "name"
+            ],
+            "value": ""
+          }
+        ],
+        "expected": [
+          [
+            "invalid-value",
+            "/name"
+          ]
+        ]
+      },
+      {
+        "name": "unknown-property",
+        "shows": "shared-formats.md section 4: no languages or other extras in v1",
+        "base": "sysml-2026-05",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "language"
+            ],
+            "value": "SysML 2.1"
+          }
+        ],
+        "expected": [
+          [
+            "unknown-property",
+            "/language"
+          ]
+        ]
+      },
+      {
+        "name": "duplicate-iri",
+        "shows": "sources.md section 4: one entry per IRI",
+        "base": "sysml-2026-05",
+        "patch": [
+          {
+            "op": "append",
+            "path": [
+              "provides"
+            ],
+            "value": {
+              "digest": {
+                "algorithm": "sha256",
+                "format": "included-tree-v1",
+                "policy": "default-v1",
+                "value": "0000000000000000000000000000000000000000000000000000000000000000"
+              },
+              "iri": "https://www.omg.org/spec/KerML/20250201/Data-Type-Library.kpar",
+              "origin": {
+                "path": "kernel/data-types"
+              },
+              "version": "1.1.0-dev.20260501"
+            }
+          }
+        ],
+        "expected": [
+          [
+            "duplicate-entry",
+            "/provides/5"
+          ]
+        ]
+      },
+      {
+        "name": "entry-without-digest",
+        "shows": "sources.md section 4: content is declared, so it can be verified",
+        "base": "sysml-2026-05",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "provides",
+              0,
+              "digest"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/provides/0/digest"
+          ]
+        ]
+      },
+      {
+        "name": "entry-without-version",
+        "shows": "sources.md section 4",
+        "base": "sysml-2026-05",
+        "patch": [
+          {
+            "op": "remove",
+            "path": [
+              "provides",
+              0,
+              "version"
+            ]
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/provides/0/version"
+          ]
+        ]
+      },
+      {
+        "name": "entry-sha1-digest",
+        "shows": "included-tree.md section 5: the algorithm is sha256",
+        "base": "sysml-2026-05",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "provides",
+              0,
+              "digest",
+              "algorithm"
+            ],
+            "value": "sha1"
+          }
+        ],
+        "expected": [
+          [
+            "invalid-digest",
+            "/provides/0/digest"
+          ]
+        ]
+      },
+      {
+        "name": "entry-git-tag",
+        "shows": "sources.md section 4: entries use resolved origins, so a Git origin has a commit, not a tag",
+        "base": "sysml-2026-05",
+        "patch": [
+          {
+            "op": "rename",
+            "path": [
+              "provides",
+              0,
+              "origin",
+              "git",
+              "commit"
+            ],
+            "to": "tag"
+          }
+        ],
+        "expected": [
+          [
+            "missing-property",
+            "/provides/0/origin/git/commit"
+          ],
+          [
+            "unknown-property",
+            "/provides/0/origin/git/tag"
+          ]
+        ]
+      },
+      {
+        "name": "entry-empty-iri",
+        "shows": "sources.md section 4",
+        "base": "sysml-2026-05",
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "provides",
+              0,
+              "iri"
+            ],
+            "value": ""
+          }
+        ],
+        "expected": [
+          [
+            "invalid-value",
+            "/provides/0/iri"
+          ]
+        ]
+      }
+    ]
+  }
+}

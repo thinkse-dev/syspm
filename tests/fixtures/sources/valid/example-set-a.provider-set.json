@@ -1,0 +1,5 @@
+{
+  "format": "provider-set-v1",
+  "name": "Example standard library set A",
+  "provides": []
+}

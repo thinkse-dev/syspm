@@ -89,8 +89,8 @@ below it. Only whole names match; there are no patterns.
 **S5. Tool settings and shared resolution files at the package root are
 excluded.** `syspm.toml`, `.project-sources.json` and `.project-lock.json`
 directly at the package root are excluded; anywhere else they are ordinary
-members. The last two are the shared sources and lock files, which are still to
-be specified. Provider-set
+members. The last two are the shared sources and lock files
+([shared-formats.md](shared-formats.md) section 1). Provider-set
 descriptions have no fixed name and are ordinary members wherever they are.
 
 **S6. Nothing else is excluded.** No entry is excluded by location, extension,

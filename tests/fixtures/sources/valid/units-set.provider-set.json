@@ -1,0 +1,19 @@
+{
+  "format": "provider-set-v1",
+  "name": "Example set providing units-library",
+  "provides": [
+    {
+      "digest": {
+        "algorithm": "sha256",
+        "format": "included-tree-v1",
+        "policy": "default-v1",
+        "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+      },
+      "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+      "origin": {
+        "path": "vendor/units-library"
+      },
+      "version": "0.1.0"
+    }
+  ]
+}

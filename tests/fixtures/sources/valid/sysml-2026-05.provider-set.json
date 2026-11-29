@@ -1,0 +1,91 @@
+{
+  "format": "provider-set-v1",
+  "name": "SysML v2 Release 2026-05 standard library (projects with a usage IRI)",
+  "provides": [
+    {
+      "digest": {
+        "algorithm": "sha256",
+        "format": "included-tree-v1",
+        "policy": "default-v1",
+        "value": "abe1ca7c472118e5287cfda4c55b5c80f783eb4f95b42b6bfd8f1292754f5a0c"
+      },
+      "iri": "https://www.omg.org/spec/KerML/20250201/Data-Type-Library.kpar",
+      "origin": {
+        "git": {
+          "commit": "de1070ae8e79c21532b8004fc663d47b35d0e9fa",
+          "subdirectory": "sysml.library/Kernel Libraries/Kernel Data Type Library",
+          "url": "https://github.com/Systems-Modeling/SysML-v2-Release.git"
+        }
+      },
+      "version": "1.1.0-dev.20260501"
+    },
+    {
+      "digest": {
+        "algorithm": "sha256",
+        "format": "included-tree-v1",
+        "policy": "default-v1",
+        "value": "1d6957bced11b7335fabd185b7cc6764f6df3fb380cca4be3cc5ec8c6b5ffa65"
+      },
+      "iri": "https://www.omg.org/spec/KerML/20250201/Function-Library.kpar",
+      "origin": {
+        "git": {
+          "commit": "de1070ae8e79c21532b8004fc663d47b35d0e9fa",
+          "subdirectory": "sysml.library/Kernel Libraries/Kernel Function Library",
+          "url": "https://github.com/Systems-Modeling/SysML-v2-Release.git"
+        }
+      },
+      "version": "1.1.0-dev.20260501"
+    },
+    {
+      "digest": {
+        "algorithm": "sha256",
+        "format": "included-tree-v1",
+        "policy": "default-v1",
+        "value": "ed049ad3ab51e53c8d615bfb5118b094e65b834402b7dfceb4b741ec07226ce7"
+      },
+      "iri": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+      "origin": {
+        "git": {
+          "commit": "de1070ae8e79c21532b8004fc663d47b35d0e9fa",
+          "subdirectory": "sysml.library/Kernel Libraries/Kernel Semantic Library",
+          "url": "https://github.com/Systems-Modeling/SysML-v2-Release.git"
+        }
+      },
+      "version": "1.1.0-dev.20260501"
+    },
+    {
+      "digest": {
+        "algorithm": "sha256",
+        "format": "included-tree-v1",
+        "policy": "default-v1",
+        "value": "af5d62a19eeec78c7772a167ed842bd0648725e7c97783553da4af944a40a4eb"
+      },
+      "iri": "https://www.omg.org/spec/SysML/20250201/Quantities-and-Units-Domain-Library.kpar",
+      "origin": {
+        "git": {
+          "commit": "de1070ae8e79c21532b8004fc663d47b35d0e9fa",
+          "subdirectory": "sysml.library/Domain Libraries/Quantities and Units",
+          "url": "https://github.com/Systems-Modeling/SysML-v2-Release.git"
+        }
+      },
+      "version": "2.1.0-dev.20260501"
+    },
+    {
+      "digest": {
+        "algorithm": "sha256",
+        "format": "included-tree-v1",
+        "policy": "default-v1",
+        "value": "1747500f4df1e44c61eea30bed4d5ee06fd8bea3a38ce466cbed5a8362f263d4"
+      },
+      "iri": "https://www.omg.org/spec/SysML/20250201/Systems-Library.kpar",
+      "origin": {
+        "git": {
+          "commit": "de1070ae8e79c21532b8004fc663d47b35d0e9fa",
+          "subdirectory": "sysml.library/Systems Library",
+          "url": "https://github.com/Systems-Modeling/SysML-v2-Release.git"
+        }
+      },
+      "version": "2.1.0-dev.20260501"
+    }
+  ]
+}

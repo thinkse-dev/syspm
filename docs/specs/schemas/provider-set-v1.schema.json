@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "provider-set-v1",
+  "description": "The shape of a provider-set description (docs/specs/sources.md). The reading rules (no byte order mark, repeated names, numbers, lone surrogates or noncharacters), the NFC and character rules for paths, the URL rules, duplicates by key, array order and the rules across objects are stated in the specification, not here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "name",
+    "provides"
+  ],
+  "properties": {
+    "format": {
+      "const": "provider-set-v1"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provides": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/provided"
+      }
+    }
+  },
+  "$defs": {
+    "path": {
+      "description": "A workspace-relative path with / separators. The NFC, segment and character rules are in docs/specs/shared-formats.md.",
+      "type": "string",
+      "minLength": 1,
+      "not": {
+        "pattern": "^(/|[A-Za-z]:)"
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "url": {
+      "description": "No credentials and no file URLs; those rules are in docs/specs/shared-formats.md.",
+      "type": "string",
+      "minLength": 1
+    },
+    "digest": {
+      "description": "An included-tree-v1 content digest (docs/specs/included-tree.md section 5).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "policy",
+        "algorithm",
+        "value"
+      ],
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "algorithm": {
+          "const": "sha256"
+        },
+        "value": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "pathOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "archiveOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "archive"
+      ],
+      "properties": {
+        "archive": {
+          "description": "Exactly one of path and url; sha256 covers the archive file's bytes.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sha256"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "path"
+              ]
+            },
+            {
+              "required": [
+                "url"
+              ]
+            }
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "url": {
+              "$ref": "#/$defs/url"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      }
+    },
+    "resolvedOrigin": {
+      "description": "A resolved origin: a path, a Git commit, or an archive.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/pathOrigin"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "git"
+          ],
+          "properties": {
+            "git": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "subdirectory",
+                "commit"
+              ],
+              "properties": {
+                "url": {
+                  "$ref": "#/$defs/url"
+                },
+                "subdirectory": {
+                  "$ref": "#/$defs/path"
+                },
+                "commit": {
+                  "$ref": "#/$defs/commit"
+                }
+              }
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/archiveOrigin"
+        }
+      ]
+    },
+    "provided": {
+      "description": "One project the set provides, with its resolved origin and content digest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "iri",
+        "version",
+        "origin",
+        "digest"
+      ],
+      "properties": {
+        "iri": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/resolvedOrigin"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "bindings": [],
+  "format": "project-sources-v1",
+  "overrides": [],
+  "providerSet": null,
+  "rootBindings": [],
+  "rootProviderSets": [],
+  "roots": [
+    "."
+  ]
+}
