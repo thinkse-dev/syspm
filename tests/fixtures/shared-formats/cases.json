@@ -1,0 +1,660 @@
+{
+  "_comment": "Vectors for the rules common to project-sources-v1, project-lock-v1 and provider-set-v1 (docs/specs/shared-formats.md): known format identifiers, the fixed text a writer produces, documents that must be read or rejected, and paths, URLs, commits and SHA-256 values. Every expected value is written by hand. A document is text, or {hex} for exact bytes. A document is read with the default limits of docs/specs/shared-formats.md section 3 unless it has 'limits'.",
+  "known_formats": [
+    "project-sources-v1",
+    "project-lock-v1",
+    "provider-set-v1"
+  ],
+  "serialization": [
+    {
+      "name": "empty-object",
+      "shows": "An empty object is {} followed by LF.",
+      "value": {},
+      "expected": "{}\n"
+    },
+    {
+      "name": "nesting-and-literals",
+      "shows": "2-space indentation per level; empty containers stay on one line; members in key order; array order kept.",
+      "value": {
+        "b": [
+          true,
+          false,
+          null
+        ],
+        "a": {
+          "y": [],
+          "x": {}
+        }
+      },
+      "expected": "{\n  \"a\": {\n    \"x\": {},\n    \"y\": []\n  },\n  \"b\": [\n    true,\n    false,\n    null\n  ]\n}\n"
+    },
+    {
+      "name": "key-order-utf16",
+      "shows": "Keys sort by UTF-16 code units (RFC 8785 section 3.2.3): U+1F600 (surrogates D83D DE00) sorts before U+E000, unlike code point order.",
+      "value": {
+        "\ue000": "5",
+        "\ud83d\ude00": "4",
+        "z": "2",
+        "Z": "1",
+        "\u00e9": "3"
+      },
+      "expected": "{\n  \"Z\": \"1\",\n  \"z\": \"2\",\n  \"\u00e9\": \"3\",\n  \"\ud83d\ude00\": \"4\",\n  \"\ue000\": \"5\"\n}\n"
+    },
+    {
+      "name": "string-escapes",
+      "shows": "Only \" and \\ and U+0000-U+001F are escaped: short forms where JSON has them, else \\u00hh in lowercase. /, U+007F, U+2028 and non-ASCII are literal.",
+      "value": {
+        "s": "q\" b\\ s/ t\t n\n r\r b\b f\f z\u0000 u\u001f d\u007f l\u2028 \u00e9"
+      },
+      "expected": "{\n  \"s\": \"q\\\" b\\\\ s/ t\\t n\\n r\\r b\\b f\\f z\\u0000 u\\u001f d\u007f l\u2028 \u00e9\"\n}\n"
+    },
+    {
+      "name": "number-rejected",
+      "shows": "shared-formats.md section 3: no JSON numbers anywhere.",
+      "value": {
+        "a": {
+          "n": 1
+        }
+      },
+      "error": "number-not-allowed"
+    }
+  ],
+  "documents": [
+    {
+      "name": "ok-lf",
+      "bytes": "{\"format\": \"project-sources-v1\"}\n",
+      "expected": "ok"
+    },
+    {
+      "name": "ok-crlf-any-layout",
+      "bytes": "{\r\n   \"format\" :\"project-lock-v1\"\r\n}",
+      "expected": "ok"
+    },
+    {
+      "name": "ok-provider-set",
+      "bytes": "{\"format\": \"provider-set-v1\"}\n",
+      "expected": "ok"
+    },
+    {
+      "name": "byte-order-mark",
+      "bytes": "\ufeff{\"format\": \"project-lock-v1\"}\n",
+      "expected": "byte-order-mark"
+    },
+    {
+      "name": "invalid-utf8",
+      "bytes": {
+        "hex": "7b22666f726d6174223a2022ff227d"
+      },
+      "expected": "invalid-utf8"
+    },
+    {
+      "name": "not-json",
+      "bytes": "{\"format\": \"project-lock-v1\"} x",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "nan-is-not-json",
+      "bytes": "{\"format\": \"project-lock-v1\", \"a\": NaN}",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "not-an-object",
+      "bytes": "[\"project-lock-v1\"]",
+      "expected": "not-an-object"
+    },
+    {
+      "name": "duplicate-name",
+      "bytes": "{\"format\": \"project-lock-v1\", \"format\": \"project-lock-v1\"}",
+      "expected": "duplicate-name"
+    },
+    {
+      "name": "duplicate-name-nested",
+      "bytes": "{\"format\": \"project-lock-v1\", \"a\": [{\"x\": \"1\", \"x\": \"2\"}]}",
+      "expected": "duplicate-name"
+    },
+    {
+      "name": "duplicate-name-after-escape",
+      "bytes": "{\"format\": \"project-lock-v1\", \"a\": {\"x\": \"1\", \"\\u0078\": \"2\"}}",
+      "expected": "duplicate-name"
+    },
+    {
+      "name": "number",
+      "bytes": "{\"format\": \"project-lock-v1\", \"n\": 1}",
+      "expected": "number-not-allowed"
+    },
+    {
+      "name": "number-nested",
+      "bytes": "{\"format\": \"project-lock-v1\", \"a\": [[\"1\", 1.0]]}",
+      "expected": "number-not-allowed"
+    },
+    {
+      "name": "lone-surrogate",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\ud800\"}",
+      "expected": "lone-surrogate"
+    },
+    {
+      "name": "noncharacter",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\uffff\"}",
+      "expected": "noncharacter"
+    },
+    {
+      "name": "missing-format",
+      "bytes": "{\"roots\": [\".\"]}",
+      "expected": "missing-format"
+    },
+    {
+      "name": "format-not-a-string",
+      "bytes": "{\"format\": true}",
+      "expected": "missing-format"
+    },
+    {
+      "name": "unsupported-format",
+      "bytes": "{\"format\": \"project-lock-v2\"}",
+      "expected": "unsupported-format"
+    },
+    {
+      "name": "size-before-byte-order-mark",
+      "shows": "Size is checked first, before the byte order mark.",
+      "bytes": {
+        "hex": "efbbbf7b22666f726d6174223a202270726f6a6563742d6c6f636b2d7631222c202261223a2022787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878227d"
+      },
+      "expected": "resource-limit:maxJsonBytes",
+      "limits": {
+        "maxJsonBytes": 256,
+        "maxJsonDepth": 4
+      }
+    },
+    {
+      "name": "byte-order-mark-before-invalid-utf8",
+      "shows": "The byte order mark is checked before UTF-8.",
+      "bytes": {
+        "hex": "efbbbf7b22666f726d6174223a2022ff227d"
+      },
+      "expected": "byte-order-mark"
+    },
+    {
+      "name": "invalid-utf8-before-number",
+      "shows": "UTF-8 is checked for the whole text before any JSON fault, even an earlier one.",
+      "bytes": {
+        "hex": "7b226e223a20312c202273223a2022ff227d"
+      },
+      "expected": "invalid-utf8"
+    },
+    {
+      "name": "byte-order-mark-not-first",
+      "shows": "U+FEFF after whitespace is not a byte order mark; it is not JSON whitespace either.",
+      "bytes": " \ufeff{\"format\": \"project-lock-v1\"}",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "byte-order-mark-in-string",
+      "shows": "U+FEFF inside a string is an ordinary character.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\ufeff\"}",
+      "expected": "ok"
+    },
+    {
+      "name": "truncated-array",
+      "shows": "The top level is checked only after the text parses.",
+      "bytes": "[\"a\"",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "unsupported-format-before-number",
+      "shows": "The format is checked only after the text parses.",
+      "bytes": "{\"format\": \"project-lock-v9\", \"n\": 1}",
+      "expected": "number-not-allowed"
+    },
+    {
+      "name": "missing-format-before-duplicate",
+      "shows": "The format is checked only after the text parses.",
+      "bytes": "{\"a\": \"1\", \"a\": \"2\"}",
+      "expected": "duplicate-name"
+    },
+    {
+      "name": "number-before-duplicate",
+      "shows": "The first fault in text order is reported.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"n\": 1, \"n\": \"x\"}",
+      "expected": "number-not-allowed"
+    },
+    {
+      "name": "duplicate-before-its-number",
+      "shows": "A repeated name is a fault where the name is, before its value is read.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"a\": \"x\", \"a\": 1}",
+      "expected": "duplicate-name"
+    },
+    {
+      "name": "lone-surrogate-before-number",
+      "shows": "A string fault is reported where it is, before a later number.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\ud800\", \"n\": 1}",
+      "expected": "lone-surrogate"
+    },
+    {
+      "name": "number-before-noncharacter",
+      "shows": "The first fault in text order is reported.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"n\": 1, \"s\": \"\\uffff\"}",
+      "expected": "number-not-allowed"
+    },
+    {
+      "name": "noncharacter-before-trailing-text",
+      "shows": "A string fault is reported before later trailing text.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\uffff\"} x",
+      "expected": "noncharacter"
+    },
+    {
+      "name": "invalid-json-before-number",
+      "shows": "The first fault in text order is reported.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"a\": tru, \"n\": 1}",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "depth-before-number",
+      "shows": "Excess depth is a fault at the bracket that opens the level.",
+      "bytes": "[[[[[1]]]]]",
+      "expected": "resource-limit:maxJsonDepth",
+      "limits": {
+        "maxJsonBytes": 256,
+        "maxJsonDepth": 4
+      }
+    },
+    {
+      "name": "number-before-depth",
+      "shows": "A number before the bracket that is too deep is reported first.",
+      "bytes": "{\"n\": 1, \"a\": [[[[]]]]}",
+      "expected": "number-not-allowed",
+      "limits": {
+        "maxJsonBytes": 256,
+        "maxJsonDepth": 4
+      }
+    },
+    {
+      "name": "lone-surrogate-before-control-character",
+      "shows": "A lone surrogate is a fault at its escape, before the next character is judged.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\ud800\u0001\"}",
+      "expected": "lone-surrogate"
+    },
+    {
+      "name": "number-minus-alone",
+      "shows": "A value starting with - is a number.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"n\": -x}",
+      "expected": "number-not-allowed"
+    },
+    {
+      "name": "number-leading-zero",
+      "shows": "A value starting with a digit is a number.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"n\": 01}",
+      "expected": "number-not-allowed"
+    },
+    {
+      "name": "number-in-name-position",
+      "shows": "A name must be a string; a number there is a syntax fault.",
+      "bytes": "{\"format\": \"project-lock-v1\", 1: \"x\"}",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "surrogate-pair",
+      "shows": "An escaped surrogate pair is one character.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\ud83d\\ude00\"}",
+      "expected": "ok"
+    },
+    {
+      "name": "lone-low-surrogate",
+      "shows": "A low surrogate on its own is lone.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\udc00\"}",
+      "expected": "lone-surrogate"
+    },
+    {
+      "name": "high-surrogate-then-high",
+      "shows": "Two high surrogates are not a pair.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\ud800\\ud800\"}",
+      "expected": "lone-surrogate"
+    },
+    {
+      "name": "noncharacter-escaped-pair",
+      "shows": "An escaped surrogate pair can be a noncharacter (U+1FFFF).",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\ud83f\\udfff\"}",
+      "expected": "noncharacter"
+    },
+    {
+      "name": "noncharacter-raw",
+      "shows": "A noncharacter written directly, not escaped.",
+      "bytes": {
+        "hex": "7b22666f726d6174223a202270726f6a6563742d6c6f636b2d7631222c202273223a2022efbfbf227d"
+      },
+      "expected": "noncharacter"
+    },
+    {
+      "name": "noncharacter-in-name",
+      "shows": "Names are checked as well as values.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"\\ufdd0\": \"x\"}",
+      "expected": "noncharacter"
+    },
+    {
+      "name": "invalid-escape",
+      "shows": "Only the escapes of RFC 8259 are allowed.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"\\x\"}",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "raw-control-character",
+      "shows": "A control character in a string must be escaped.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"a\tb\"}",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "escaped-control-character",
+      "shows": "An escaped control character is allowed in a document.",
+      "bytes": "{\"format\": \"project-lock-v1\", \"s\": \"a\\tb\"}",
+      "expected": "ok"
+    },
+    {
+      "name": "trailing-comma",
+      "shows": "No trailing comma.",
+      "bytes": "{\"format\": \"project-lock-v1\", }",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "empty-text",
+      "shows": "An empty text is not JSON.",
+      "bytes": "",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "whitespace-only",
+      "shows": "Whitespace alone is not JSON.",
+      "bytes": " \n",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "other-whitespace",
+      "shows": "Only space, tab, LF and CR are JSON whitespace.",
+      "bytes": "{\u00a0\"format\": \"project-lock-v1\"}",
+      "expected": "invalid-json"
+    },
+    {
+      "name": "top-level-null",
+      "shows": "A document is an object.",
+      "bytes": "null",
+      "expected": "not-an-object"
+    },
+    {
+      "name": "format-null",
+      "shows": "A null format is missing.",
+      "bytes": "{\"format\": null}",
+      "expected": "missing-format"
+    },
+    {
+      "name": "format-escaped",
+      "shows": "The format is compared after unescaping.",
+      "bytes": "{\"format\": \"project-lock-\\u00761\"}",
+      "expected": "ok"
+    }
+  ],
+  "paths": [
+    {
+      "path": "libs/units",
+      "expected": "ok"
+    },
+    {
+      "path": ".",
+      "expected": "ok"
+    },
+    {
+      "path": "apps/vehicle/model",
+      "expected": "ok"
+    },
+    {
+      "path": "libs/Mod\u00e8le",
+      "expected": "ok"
+    },
+    {
+      "path": "",
+      "expected": "empty-path"
+    },
+    {
+      "path": "/srv/units",
+      "expected": "absolute-path"
+    },
+    {
+      "path": "C:/units",
+      "expected": "absolute-path"
+    },
+    {
+      "path": "c:units",
+      "expected": "absolute-path"
+    },
+    {
+      "path": "../units",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "libs/../units",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "./libs",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "libs/",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "libs//units",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "libs/.",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "libs\\units",
+      "expected": "backslash"
+    },
+    {
+      "path": "libs/a\tb",
+      "expected": "control-character"
+    },
+    {
+      "path": "libs/a\u0085b",
+      "expected": "control-character"
+    },
+    {
+      "path": "libs/a\u0378b",
+      "expected": "unassigned-code-point"
+    },
+    {
+      "path": "libs/Mode\u0300le",
+      "expected": "not-nfc"
+    },
+    {
+      "path": "C:",
+      "expected": "absolute-path"
+    },
+    {
+      "path": "1:units",
+      "expected": "ok"
+    },
+    {
+      "path": "/libs/../units",
+      "expected": "absolute-path"
+    },
+    {
+      "path": "../a\tb",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "libs\\units/..",
+      "expected": "invalid-segment"
+    },
+    {
+      "path": "libs\\a\tb",
+      "expected": "backslash"
+    },
+    {
+      "path": "libs/a\u007fb",
+      "expected": "control-character"
+    },
+    {
+      "path": "libs/a\u0085\u0378",
+      "expected": "control-character"
+    },
+    {
+      "path": "libs/\u0378Mode\u0300le",
+      "expected": "unassigned-code-point"
+    },
+    {
+      "path": "libs/a\uffffb",
+      "expected": "unassigned-code-point"
+    }
+  ],
+  "urls": [
+    {
+      "url": "https://example.invalid/upstream.git",
+      "expected": "ok"
+    },
+    {
+      "url": "ssh://example.invalid/upstream.git",
+      "expected": "ok"
+    },
+    {
+      "url": "example.invalid:upstream.git",
+      "expected": "ok"
+    },
+    {
+      "url": "ssh://git@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "git@example.invalid:upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "https://user:token@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "https://ghp_abc123@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "HTTP://user@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "ssh://git:secret@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "file:///srv/git/upstream.git",
+      "expected": "local-url"
+    },
+    {
+      "url": "https://example.invalid:8443/upstream.git",
+      "expected": "ok"
+    },
+    {
+      "url": "https://example.invalid/releases/units@1.0.kpar",
+      "expected": "ok"
+    },
+    {
+      "url": "https://example.invalid/upstream.git?ref=a@b",
+      "expected": "ok"
+    },
+    {
+      "url": "ssh://@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "git@[::1]:upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "@example.invalid:upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "FILE:///srv/git/upstream.git",
+      "expected": "local-url"
+    },
+    {
+      "url": "file:/srv/git/upstream.git",
+      "expected": "local-url"
+    },
+    {
+      "url": "file://user@example.invalid/srv/upstream.git",
+      "expected": "credentials-in-url"
+    }
+  ],
+  "commits": [
+    {
+      "commit": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+      "expected": "ok"
+    },
+    {
+      "commit": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "expected": "ok"
+    },
+    {
+      "commit": "CC80556A19737542FBD7144BE60DCE1FD943E0CA",
+      "expected": "invalid-commit"
+    },
+    {
+      "commit": "cc80556",
+      "expected": "invalid-commit"
+    },
+    {
+      "commit": "cc80556a19737542fbd7144be60dce1fd943e0c",
+      "expected": "invalid-commit"
+    },
+    {
+      "commit": "cc80556a19737542fbd7144be60dce1fd943e0caa",
+      "expected": "invalid-commit"
+    },
+    {
+      "commit": "zc80556a19737542fbd7144be60dce1fd943e0ca",
+      "expected": "invalid-commit"
+    },
+    {
+      "commit": "",
+      "expected": "invalid-commit"
+    },
+    {
+      "commit": "Cc80556a19737542fbd7144be60dce1fd943e0ca",
+      "expected": "invalid-commit"
+    }
+  ],
+  "sha256": [
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "ok"
+    },
+    {
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "expected": "invalid-digest"
+    },
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85",
+      "expected": "invalid-digest"
+    },
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8555",
+      "expected": "invalid-digest"
+    },
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4",
+      "expected": "invalid-digest"
+    },
+    {
+      "sha256": "g3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "invalid-digest"
+    },
+    {
+      "sha256": "",
+      "expected": "invalid-digest"
+    },
+    {
+      "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected": "invalid-digest"
+    }
+  ]
+}

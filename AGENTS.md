@@ -29,14 +29,16 @@ validation findings; `install` and `update` are stubs that exit 1. The plan is i
 - Dependencies point only `syspm-cli` → `syspm-core`, never the reverse.
 - The standard KerML `.project.json` is the authoritative manifest, and
   `.meta.json` is standard metadata. A future optional `syspm.toml` holds only
-  settings specific to syspm; future sources and lock files, in documented,
-  tool-neutral formats, record resolution intent and its result. None of these
-  exist yet.
+  settings specific to syspm. The sources file records resolution intent
+  ([docs/specs/sources.md](docs/specs/sources.md)), and a future lock file will
+  record its result; both use documented, tool-neutral formats
+  ([docs/specs/shared-formats.md](docs/specs/shared-formats.md)). syspm reads
+  and writes none of these yet.
 - Package identity is the usage IRI, versions are opaque strings, and only
   exact version constraints are supported
   ([docs/specs/package-identity.md](docs/specs/package-identity.md)).
 - Do not invent KerML or SysML requirements. Version semantics beyond exact
-  constraints, resolution, source and lock formats, registries and KPAR
+  constraints, resolution, the lock format, registries and KPAR
   details are **open** until they are specified in `docs/specs/`. Ask, or
   record an assumption, rather than guessing.
 - No speculative abstractions, traits, or crates ahead of a feature that

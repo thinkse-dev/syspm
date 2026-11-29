@@ -1,0 +1,89 @@
+{
+  "bindings": [
+    {
+      "iri": "https://example.invalid/libs/gauge.kpar",
+      "origin": {
+        "git": {
+          "subdirectory": ".",
+          "tag": "v0.1.1",
+          "url": "https://example.invalid/gauge.git"
+        }
+      }
+    },
+    {
+      "iri": "https://example.invalid/libs/shared.kpar",
+      "kind": "live",
+      "origin": {
+        "path": "libs/shared"
+      }
+    },
+    {
+      "iri": "https://example.invalid/libs/unused.kpar",
+      "kind": "captured",
+      "origin": {
+        "path": "vendor/unused"
+      }
+    }
+  ],
+  "format": "project-sources-v1",
+  "overrides": [
+    {
+      "accept": "0.1.1",
+      "constraint": "0.1.0",
+      "iri": "https://example.invalid/libs/gauge.kpar",
+      "reason": "Needs the 0.1.1 bug fix before 0.2.0 is released",
+      "usedBy": "apps/test-rig"
+    }
+  ],
+  "providerSet": {
+    "path": "providers/kerml-1.1-dev.json",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+  },
+  "rootBindings": [
+    {
+      "iri": "https://example.invalid/libs/gauge.kpar",
+      "origin": {
+        "git": {
+          "commit": "1edc2e520f81db9ad48260ba54b936d34ab848b4",
+          "subdirectory": ".",
+          "url": "https://example.invalid/gauge.git"
+        }
+      },
+      "root": "apps/test-rig"
+    },
+    {
+      "iri": "https://example.invalid/libs/gauge.kpar",
+      "kind": "captured",
+      "origin": {
+        "path": "vendor/gauge-0.1.0"
+      },
+      "root": "apps/vehicle"
+    },
+    {
+      "iri": "https://example.invalid/libs/only-vehicle.kpar",
+      "kind": "live",
+      "origin": {
+        "path": "libs/only-vehicle"
+      },
+      "root": "apps/vehicle"
+    }
+  ],
+  "rootProviderSets": [
+    {
+      "providerSet": null,
+      "root": "apps/test-rig"
+    },
+    {
+      "providerSet": {
+        "path": "providers/kerml-1.0.json",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+      },
+      "root": "apps/vehicle"
+    }
+  ],
+  "roots": [
+    "apps/test-rig",
+    "apps/vehicle",
+    "libs/shared"
+  ]
+}
