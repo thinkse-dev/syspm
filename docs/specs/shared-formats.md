@@ -1,6 +1,10 @@
 # Shared resolution files
 
-This specification fixes the files that hold shared resolution data, where they live, and the rules every such format follows. The sources file `project-sources-v1` and the provider-set description `provider-set-v1` are specified in [sources.md](sources.md). The lock `project-lock-v1`, and when a lock is fresh, are still to be specified.
+This specification fixes the files that hold shared resolution data, where they live, and the rules every such format follows. The formats themselves are specified in:
+
+- [sources.md](sources.md): the sources file `project-sources-v1` and the provider-set description `provider-set-v1`;
+- [lock.md](lock.md): the lock `project-lock-v1`;
+- [freshness.md](freshness.md): when a lock is fresh, and verifying captured packages.
 
 These formats are tool-neutral, as [package-identity.md](package-identity.md) section 1 requires: documented, versioned, readable with general-purpose tools, and not tied to syspm by name or content.
 

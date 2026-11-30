@@ -1,0 +1,2164 @@
+{
+  "_comment": "Cases for lock freshness and the verification of captured packages (docs/specs/freshness.md). Each case patches the shared base workspace twice: 'before' gives the state when the lock was written, 'after' the state being checked. The expected freshness result, changes, verification results and labels are written by hand. tests/fixtures/lock/freshness-locks/ holds the lock for each case's 'before' state, and every case gives the same results when its recorded inputs are read from that lock. The states add 'root_bindings' and 'root_provider_sets'. Every change names its root, except root-added, root-removed and the workspace check's unrecorded-override and unrecorded-root-binding; verification results are per closure, keyed by root.",
+  "iris": {
+    "component": "https://example.invalid/syspm-experiment/component-library.kpar",
+    "units": "https://example.invalid/syspm-experiment/units-library.kpar",
+    "gauge": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+    "extra": "https://example.invalid/syspm-experiment/extra-library.kpar"
+  },
+  "base": {
+    "tree": {
+      ".project.json": {
+        "json": {
+          "name": "vehicle-model",
+          "version": "0.1.0",
+          "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+          "usage": [
+            {
+              "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "versionConstraint": "0.1.0"
+            },
+            {
+              "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "versionConstraint": "0.1.0"
+            }
+          ]
+        }
+      },
+      ".meta.json": {
+        "json": {
+          "index": {
+            "VehicleModel": "model/Vehicle.sysml"
+          },
+          "created": "2026-11-07T12:00:00Z"
+        }
+      },
+      "model/Vehicle.sysml": "package VehicleModel {\n    private import ComponentLib::Wheel;\n\n    part def Vehicle {\n        part frontWheel : Wheel {\n            :>> mass {\n                :>> amount = 7.5;\n            }\n        }\n    }\n}\n",
+      "syspm.toml": "[cache]\ndir = \"~/.cache/syspm\"\n",
+      "libs/component-library/.project.json": {
+        "json": {
+          "name": "component-library",
+          "version": "0.1.0",
+          "description": "Experiment fixture: reusable components typed by units-library",
+          "usage": [
+            {
+              "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "versionConstraint": "0.1.0"
+            }
+          ]
+        }
+      },
+      "libs/component-library/.meta.json": {
+        "json": {
+          "index": {
+            "ComponentLib": "model/ComponentLib.sysml"
+          },
+          "created": "2026-11-07T12:00:00Z"
+        }
+      },
+      "libs/component-library/model/ComponentLib.sysml": "package ComponentLib {\n    private import UnitsLib::MassValue;\n\n    part def Wheel {\n        attribute mass : MassValue;\n    }\n}\n",
+      "vendor/units-library/.project.json": {
+        "json": {
+          "name": "units-library",
+          "version": "0.1.0",
+          "description": "Experiment fixture: minimal units library used by component-library",
+          "usage": []
+        }
+      },
+      "vendor/units-library/.meta.json": {
+        "json": {
+          "index": {
+            "UnitsLib": "model/UnitsLib.sysml"
+          },
+          "created": "2026-11-07T12:00:00Z"
+        }
+      },
+      "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute amount : Real;\n    }\n}\n",
+      "providers/example-set-a.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard library set A\",\n  \"provides\": []\n}\n",
+      "providers/example-set-b.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard library set B\",\n  \"provides\": []\n}\n"
+    },
+    "roots": [
+      "."
+    ],
+    "bindings": [
+      {
+        "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+        "kind": "live",
+        "origin": {
+          "path": "libs/component-library"
+        }
+      },
+      {
+        "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+        "kind": "captured",
+        "origin": {
+          "path": "vendor/units-library"
+        }
+      },
+      {
+        "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+        "origin": {
+          "git": {
+            "url": "https://example.invalid/upstream.git",
+            "subdirectory": "libs/gauge-library",
+            "tag": "v0.1.0"
+          }
+        }
+      }
+    ],
+    "overrides": [],
+    "provider_set": {
+      "path": "providers/example-set-a.provider-set.json",
+      "sha256": "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+    },
+    "local": {
+      "substitutions": []
+    },
+    "network": {
+      "tags": {
+        "v0.1.0": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      }
+    },
+    "objects": {
+      "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+        ".project.json": {
+          "json": {
+            "name": "gauge-library",
+            "version": "0.1.0",
+            "description": "Changed-source fixture: library whose model bytes change while name and version stay the same",
+            "usage": []
+          }
+        },
+        ".meta.json": {
+          "json": {
+            "index": {
+              "GaugeLib": "model/GaugeLib.sysml"
+            },
+            "created": "2026-11-08T12:00:00Z"
+          }
+        },
+        "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n    }\n}\n"
+      }
+    },
+    "root_bindings": [],
+    "root_provider_sets": []
+  },
+  "defaults": {
+    "freshness": "fresh",
+    "changes": [],
+    "errors": [],
+    "verification": {
+      ".": {
+        "https://example.invalid/syspm-experiment/units-library.kpar": {
+          "object": "verified",
+          "origin": "source-unchanged"
+        },
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+          "object": "verified",
+          "origin": "immutable"
+        }
+      }
+    },
+    "labels": [
+      "mutable .",
+      "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+    ]
+  },
+  "cases": [
+    {
+      "name": "unchanged",
+      "shows": "freshness.md section 1: nothing changed. Fresh, both captured packages verified.",
+      "after": {},
+      "expected": {}
+    },
+    {
+      "name": "reformat-manifest",
+      "shows": "freshness.md sections 3 and 4: whitespace, property order and a JSON escape in the root manifest change no input.",
+      "after": {
+        "tree": {
+          ".project.json": "{\"usage\":[{\"versionConstraint\":\"0.1.0\",\"resource\":\"https://example.invalid/syspm-experiment/component-library.kpar\"},{\"resource\":\"https://example.invalid/syspm-experiment/\\u0067auge-library.kpar\",\"versionConstraint\":\"0.1.0\"}],\"version\":\"0.1.0\",\"name\":\"vehicle-model\",\"description\":\"Root model using component-library (live) and gauge-library (captured from Git)\"}"
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "descriptive-fields",
+      "shows": "freshness.md section 3: name, description, metamodel and an undefined property (with an integer beyond 64 bits) are not inputs, in the root and in a live package.",
+      "after": {
+        "tree": {
+          ".project.json": "{\n  \"name\": \"vehicle-model-renamed\",\n  \"version\": \"0.1.0\",\n  \"description\": \"Edited description\",\n  \"metamodel\": \"https://www.omg.org/spec/KerML/20250201\",\n  \"x-tool-counter\": 18446744073709551617,\n  \"usage\": [\n    { \"resource\": \"https://example.invalid/syspm-experiment/component-library.kpar\", \"versionConstraint\": \"0.1.0\" },\n    { \"resource\": \"https://example.invalid/syspm-experiment/gauge-library.kpar\", \"versionConstraint\": \"0.1.0\" }\n  ]\n}\n",
+          "libs/component-library/.project.json": "{\n  \"name\": \"components\",\n  \"version\": \"0.1.0\",\n  \"description\": \"Renamed\",\n  \"x-note\": {\"a\": 1},\n  \"usage\": [{ \"resource\": \"https://example.invalid/syspm-experiment/units-library.kpar\", \"versionConstraint\": \"0.1.0\" }]\n}\n"
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "meta-json-edit",
+      "shows": "freshness.md section 3: .meta.json (index, created) is not a freshness input. The namespace preflight reads index on every check instead.",
+      "after": {
+        "tree": {
+          ".meta.json": {
+            "json": {
+              "index": {
+                "VehicleModel": "model/Vehicle.sysml",
+                "Extra": "model/Vehicle.sysml"
+              },
+              "created": "2026-11-11T09:00:00Z"
+            }
+          },
+          "libs/component-library/.meta.json": {
+            "json": {
+              "index": {
+                "ComponentLib2": "model/ComponentLib.sysml"
+              },
+              "created": "2026-11-11T09:00:00Z"
+            }
+          }
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "usages-reordered-and-duplicated",
+      "shows": "freshness.md section 4: usages are a set of (IRI, constraint) pairs. Reordering them or repeating an identical one changes nothing.",
+      "after": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "live-model-edit",
+      "shows": "freshness.md section 2: editing a live package's model file is not staleness or drift. The package has no digest and the result is labelled mutable.",
+      "after": {
+        "tree": {
+          "libs/component-library/model/ComponentLib.sysml": "package ComponentLib {\n    private import UnitsLib::MassValue;\n\n    part def Wheel {\n        attribute mass : MassValue;\n        attribute radius : MassValue;\n    }\n}\n"
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "root-model-edit",
+      "shows": "freshness.md sections 2 and 3: the root is live. Editing its model changes nothing in the lock.",
+      "after": {
+        "tree": {
+          "model/Vehicle.sysml": "package VehicleModel {\n    private import ComponentLib::Wheel;\n\n    part def Vehicle {\n        part frontWheel : Wheel;\n        part rearWheel : Wheel;\n    }\n}\n"
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "root-version-changed",
+      "shows": "freshness.md section 3: the root's own version is not an input, because nothing uses the root.",
+      "after": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.2.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "settings-edit",
+      "shows": "freshness.md section 7: syspm.toml settings are not inputs.",
+      "after": {
+        "tree": {
+          "syspm.toml": "[cache]\ndir = \"/srv/syspm-cache\"\n\n[output]\nformat = \"json\"\n"
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "moved-tag",
+      "shows": "freshness.md sections 5 and 7: the upstream tag moves (commit A to B). Network state is not an input, and verification uses the recorded commit.",
+      "after": {
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "moved-branch",
+      "shows": "sources.md section 2, freshness.md sections 5 and 7: the binding follows branch main, which moves after the lock is written (commit A to B). Network state is not an input, and the lock keeps the commit it recorded.",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "branch": "main"
+              }
+            }
+          }
+        ],
+        "network": {
+          "tags": {
+            "v0.1.0": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+          },
+          "branches": {
+            "main": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+          }
+        }
+      },
+      "after": {
+        "network": {
+          "tags": {
+            "v0.1.0": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+          },
+          "branches": {
+            "main": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "unsupported-constraint-unchanged",
+      "shows": "freshness.md section 4: an unsupported constraint that has not changed is still fresh. Resolution reports it separately.",
+      "before": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "^0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "description": "Added a description",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "^0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {}
+    },
+    {
+      "name": "constraint-changed",
+      "shows": "freshness.md sections 3 and 4: a changed constraint makes the lock stale and is named.",
+      "after": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.2.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "constraint-changed",
+            "root": ".",
+            "package": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "from": "0.1.0",
+            "to": "0.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "constraint-removed",
+      "shows": "freshness.md section 4: removing a constraint (absent means unconstrained) is a change, recorded as null.",
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "constraint-changed",
+            "root": ".",
+            "package": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "from": "0.1.0",
+            "to": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "absent-versus-empty-constraint",
+      "shows": "freshness.md section 4: an absent constraint and an empty string are different inputs.",
+      "before": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": ""
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "constraint-changed",
+            "root": ".",
+            "package": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "from": null,
+            "to": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "usage-added",
+      "shows": "freshness.md section 3: a new usage in a live package makes the lock stale.",
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/extra-library.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "usage-added",
+            "root": ".",
+            "package": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "iri": "https://example.invalid/syspm-experiment/extra-library.kpar",
+            "constraint": "1.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "usage-removed",
+      "shows": "freshness.md section 3: removing a usage from the root makes the lock stale.",
+      "after": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "usage-removed",
+            "root": ".",
+            "package": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.1.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "live-version-changed",
+      "shows": "freshness.md section 3: a live package's own version is an input, because constraints are checked against it.",
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.1",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "version-changed",
+            "root": ".",
+            "package": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "from": "0.1.0",
+            "to": "0.1.1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "binding-mode-changed",
+      "shows": "freshness.md sections 2 and 3: switching a path binding from live to captured changes a binding.",
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-changed",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar"
+          }
+        ],
+        "labels": [
+          "mutable ."
+        ]
+      }
+    },
+    {
+      "name": "binding-commit-changed",
+      "shows": "freshness.md section 3: pointing a Git binding from tag v0.1.0 to a commit is a binding change.",
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "commit": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-changed",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+          }
+        ]
+      }
+    },
+    {
+      "name": "override-added",
+      "shows": "freshness.md section 3: a constraint override is an input. This one accepts 0.1.1 where 0.1.0 is bound, so it applies in no closure, and the workspace check reports it. (Resolving the after state would fail with unused-override; freshness does not resolve.)",
+      "after": {
+        "overrides": [
+          {
+            "usedBy": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.1.0",
+            "accept": "0.1.1",
+            "reason": "Bug fix not yet released as 0.2.0"
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "unrecorded-override",
+            "usedBy": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+          }
+        ]
+      }
+    },
+    {
+      "name": "provider-set-changed",
+      "shows": "freshness.md section 3: the selected provider set is shared data and an input.",
+      "after": {
+        "provider_set": {
+          "path": "providers/example-set-b.provider-set.json",
+          "sha256": "bc3102cc0c85d1a203514cefb60e31093124caf0d9977efa4d1dc7ca626cb3de"
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "provider-set-changed",
+            "root": ".",
+            "from": {
+              "path": "providers/example-set-a.provider-set.json",
+              "sha256": "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+            },
+            "to": {
+              "path": "providers/example-set-b.provider-set.json",
+              "sha256": "bc3102cc0c85d1a203514cefb60e31093124caf0d9977efa4d1dc7ca626cb3de"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "root-added",
+      "shows": "freshness.md section 6: listing another project as a root changes the resolution. Its own usages are not compared; it is new.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        }
+      },
+      "after": {
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "root-added",
+            "root": "apps/test-rig"
+          }
+        ],
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "root-removed",
+      "shows": "freshness.md section 6: a root no longer listed is a change, even though its files are still there. The lock still holds its closure, so its captured package is still verified.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "roots": [
+          "."
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "root-removed",
+            "root": "apps/test-rig"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "captured-source-edited",
+      "shows": "freshness.md section 5: the captured path source changes (a content edit, version unchanged). The stored snapshot is still verified, and the source is reported changed: a refresh is available.",
+      "after": {
+        "tree": {
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        }
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-changed"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "captured-manifest-usage-edited",
+      "shows": "freshness.md section 3: a captured package's usages are fixed by its digest, so editing them at the source is not staleness. It shows up as a changed source.",
+      "after": {
+        "tree": {
+          "vendor/units-library/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/extra-library.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-changed"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "captured-object-corrupted",
+      "shows": "freshness.md section 5: the stored object's bytes change while its version does not. Integrity failure, reported as content changed with version unchanged.",
+      "after": {
+        "objects": {
+          "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+            "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n        attribute unit : Real;\n    }\n}\n"
+          }
+        }
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "content-changed",
+              "version": "unchanged",
+              "origin": "immutable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "captured-object-missing",
+      "shows": "freshness.md section 5: the stored object of a captured path package is gone. Missing; the source still gives the recorded digest, so it can be captured again.",
+      "after": {
+        "objects": {
+          "https://example.invalid/syspm-experiment/units-library.kpar": null
+        }
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "missing",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "captured-source-missing",
+      "shows": "freshness.md section 5: the captured path source is deleted. The snapshot is still verified; the source is reported missing.",
+      "after": {
+        "tree": {
+          "vendor/units-library/.project.json": null,
+          "vendor/units-library/.meta.json": null,
+          "vendor/units-library/model/UnitsLib.sysml": null
+        }
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-missing"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "local-substitution",
+      "shows": "freshness.md section 7: a machine-local path stands in for a captured package. The shared lock stays fresh, the run is labelled, and the stored object is still verified.",
+      "after": {
+        "local": {
+          "substitutions": [
+            {
+              "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "path": "/home/someone/work/units-library"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "labels": [
+          "local-substitution https://example.invalid/syspm-experiment/units-library.kpar",
+          "mutable .",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "live-package-missing",
+      "shows": "freshness.md section 1: a live package's directory is gone. Its inputs cannot be read, which is an error, not staleness.",
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": null,
+          "libs/component-library/.meta.json": null,
+          "libs/component-library/model/ComponentLib.sysml": null
+        }
+      },
+      "expected": {
+        "freshness": "error",
+        "errors": [
+          {
+            "kind": "live-package-missing",
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "path": "libs/component-library"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lock-missing",
+      "shows": "freshness.md section 1: no lock. Freshness is missing and nothing is verified.",
+      "after": {
+        "lock": "absent"
+      },
+      "expected": {
+        "freshness": "missing",
+        "verification": {}
+      }
+    },
+    {
+      "name": "two-roots-unchanged",
+      "shows": "freshness.md section 3: two roots, each with its own closure; nothing changed, so both are fresh. Shared captured packages are verified in each closure.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "other-root-usage-removed",
+      "shows": "freshness.md section 3: a usage removed in one root is a change of that root's closure only; root . stays fresh.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        }
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "usage-removed",
+            "root": "apps/test-rig",
+            "package": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.1.0"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "root-binding-added",
+      "shows": "freshness.md section 3: a root binding changes the effective binding of its IRI in its own root's closure only.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "root_bindings": [
+          {
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-changed",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "root-binding-unreached",
+      "shows": "freshness.md section 3, workspace check: a root binding for an IRI its root's closure does not record reaches no closure, so the lock is stale. Resolving would fail with unused-root-binding.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/extra-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/extra"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "unrecorded-root-binding",
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/extra-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar",
+          "mutable https://example.invalid/syspm-experiment/extra-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "workspace-binding-changed-two-roots",
+      "shows": "freshness.md section 6: a workspace binding both closures record changes both; each change names its root.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-changed",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar"
+          },
+          {
+            "kind": "binding-changed",
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "held-root",
+      "shows": "freshness.md section 3: a root binding equal to the workspace binding holds its root. When the workspace binding changes, only the other root's closure is stale.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          }
+        ]
+      },
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-changed",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "root-selection-added",
+      "shows": "freshness.md section 3: a root selection replaces the workspace selection for its root's closure only.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "root_provider_sets": [
+          {
+            "root": "apps/test-rig",
+            "providerSet": {
+              "path": "providers/example-set-b.provider-set.json",
+              "sha256": "bc3102cc0c85d1a203514cefb60e31093124caf0d9977efa4d1dc7ca626cb3de"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "provider-set-changed",
+            "root": "apps/test-rig",
+            "from": {
+              "path": "providers/example-set-a.provider-set.json",
+              "sha256": "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+            },
+            "to": {
+              "path": "providers/example-set-b.provider-set.json",
+              "sha256": "bc3102cc0c85d1a203514cefb60e31093124caf0d9977efa4d1dc7ca626cb3de"
+            }
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "root-selection-equal",
+      "shows": "freshness.md section 3: a root selection equal to the workspace selection changes no effective selection, so nothing is stale. It holds the root when the workspace selection later changes.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "root_provider_sets": [
+          {
+            "root": "apps/test-rig",
+            "providerSet": {
+              "path": "providers/example-set-a.provider-set.json",
+              "sha256": "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "override-in-other-root-changed",
+      "shows": "freshness.md section 3: an override recorded only in one root's closure; changing its reason is a change of that closure only.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.0.9"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "overrides": [
+          {
+            "usedBy": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.0.9",
+            "accept": "0.1.0",
+            "reason": "0.0.9 was never published"
+          }
+        ]
+      },
+      "after": {
+        "overrides": [
+          {
+            "usedBy": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.0.9",
+            "accept": "0.1.0",
+            "reason": "Pinned until the test rig moves to 0.2.0"
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "override-changed",
+            "root": "apps/test-rig",
+            "package": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "override-added-in-closure",
+      "shows": "freshness.md section 3: a new override that applies with the current usages and bound versions is override-added in that closure, and the workspace check does not report it again.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.0.9"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "overrides": [
+          {
+            "usedBy": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.0.9",
+            "accept": "0.1.0",
+            "reason": "0.0.9 was never published"
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "constraint-changed",
+            "root": "apps/test-rig",
+            "package": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "from": "0.1.0",
+            "to": "0.0.9"
+          },
+          {
+            "kind": "override-added",
+            "root": "apps/test-rig",
+            "package": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "different-packages-per-root",
+      "shows": "freshness.md sections 3 and 5: a root binding gives one root a different package for an IRI (a captured path copy instead of the Git tag). Both closures are fresh; verification is per closure.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/gauge-library-0.1.0/.project.json": {
+            "json": {
+              "name": "gauge-library",
+              "version": "0.1.0",
+              "description": "Changed-source fixture: library whose model bytes change while name and version stay the same",
+              "usage": []
+            }
+          },
+          "vendor/gauge-library-0.1.0/.meta.json": {
+            "json": {
+              "index": {
+                "GaugeLib": "model/GaugeLib.sysml"
+              },
+              "created": "2026-11-08T12:00:00Z"
+            }
+          },
+          "vendor/gauge-library-0.1.0/model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n    }\n}\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/gauge-library-0.1.0"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "root-binding-removed",
+      "shows": "freshness.md section 3: removing a root binding gives its IRI the workspace binding again in that root's closure.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/gauge-library-0.1.0/.project.json": {
+            "json": {
+              "name": "gauge-library",
+              "version": "0.1.0",
+              "description": "Changed-source fixture: library whose model bytes change while name and version stay the same",
+              "usage": []
+            }
+          },
+          "vendor/gauge-library-0.1.0/.meta.json": {
+            "json": {
+              "index": {
+                "GaugeLib": "model/GaugeLib.sysml"
+              },
+              "created": "2026-11-08T12:00:00Z"
+            }
+          },
+          "vendor/gauge-library-0.1.0/model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n    }\n}\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/gauge-library-0.1.0"
+            }
+          }
+        ]
+      },
+      "after": {
+        "root_bindings": []
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-changed",
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "binding-used-by-one-root",
+      "shows": "freshness.md section 3: apps/test-rig does not use gauge-library, so a change to that workspace binding is a change of root . only.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.1"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-changed",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          },
+          "apps/test-rig": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            }
+          }
+        },
+        "labels": [
+          "mutable .",
+          "mutable apps/test-rig",
+          "mutable https://example.invalid/syspm-experiment/component-library.kpar"
+        ]
+      }
+    }
+  ]
+}

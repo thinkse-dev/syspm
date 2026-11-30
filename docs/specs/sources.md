@@ -5,7 +5,7 @@ This specification defines two formats:
 - **`project-sources-v1`**, the `.project-sources.json` file. It holds what a workspace asks for: its roots, source bindings, constraint overrides and the selected provider set, and where one root differs from the rest, its own bindings and selection.
 - **`provider-set-v1`**, a provider-set description. It says which projects a standard-library set provides, and what their content is.
 
-Every rule of [shared-formats.md](shared-formats.md) applies. How resolution uses these files is still to be specified (section 6).
+It also specifies how resolution uses them, and the errors that stop it. Every rule of [shared-formats.md](shared-formats.md) applies.
 
 ## 1. The sources file
 
@@ -36,13 +36,13 @@ A binding asserts which project an IRI denotes ([package-identity.md](package-id
 
 - **Unique by `iri`.** The IRI is a non-empty string, compared exactly.
 - **An origin has exactly one property** (`invalid-origin` otherwise).
-- **Live and captured.** A live package is read in place every time; a captured package is fixed by its content digest.
+- **Live and captured.** A live package is read in place every time; a captured package is fixed by its content digest ([freshness.md](freshness.md) section 2).
 - **A Git request is explicit.**
   - `commit` is the full id. `tag` and `branch` are non-empty names. Naming none, or more than one, is `invalid-origin`.
   - The lock records the commit the request resolved to. A tag or branch that moves later does not change a locked resolution.
   - `subdirectory` is required, with `"."` for the repository root.
 - **An archive is pinned by `sha256`**, which covers the archive file's bytes, so changing the archive changes the binding. Exactly one of `path` and `url` is given. The hash is origin data, not identity ([included-tree.md](included-tree.md) section 6).
-- **A binding never changes a constraint.** If the bound project's version does not satisfy it, that is an error when resolving, unless an override accepts it.
+- **A binding never changes a constraint.** If the bound project's version does not satisfy it, that is an error (section 6), unless an override accepts it.
 
 ### Root bindings
 
@@ -52,7 +52,7 @@ A root binding replaces the workspace binding for one IRI throughout one root's 
 - **The effective binding** of an IRI in a root's closure is its root binding if there is one, otherwise the workspace binding. A root binding may exist with no workspace binding for its IRI.
 - **The scope is the closure, not the directory.** If root A uses root B's directory as a live package, B's root bindings do not apply in A's closure; only A's do.
 - **One instance per IRI per closure** still holds. Two roots record different packages for an IRI only where a root binding, or a root selection (section 4), makes them differ.
-- **A root binding that nothing in its root's closure uses** is an error when resolving (`unused-root-binding`), as an unused override is.
+- **A root binding that nothing in its root's closure uses** is an error (`unused-root-binding`, section 6), as an unused override is.
 
 ## 3. Overrides
 
@@ -68,7 +68,7 @@ An override accepts a version that a constraint rejects ([package-identity.md](p
 
 - **It applies only while everything still matches:** the usage list belongs to `usedBy`, the usage names `iri` with exactly `constraint`, and the bound version is `accept`. When any of these changes, the override stops applying, and the usage is a version mismatch again.
 - **Only the workspace declares overrides.** A dependency's own sources file is never read.
-- **An override that makes no usage overridden, in any closure, is an error** when resolving (`unused-override`). An override scopes itself: it applies only in the closures where its owner, usage and accepted version all match.
+- **An override that makes no usage overridden, in any closure, is an error** (`unused-override`, section 6). An override scopes itself: it applies only in the closures where its owner, usage and accepted version all match.
 
 ## 4. Provider-set selection and description
 
@@ -88,7 +88,7 @@ An override accepts a version that a constraint rejects ([package-identity.md](p
 
 - **`name`** is a non-empty label for people. It never identifies anything.
 - **`provides`** has one entry per IRI. Each entry gives:
-  - `origin`: a resolved origin, which is a path `{"path"}`, a Git commit `{"git": {"url", "subdirectory", "commit"}}` (never a tag or branch), or an archive `{"archive": {"path" or "url", "sha256"}}`;
+  - `origin`: a resolved origin ([lock.md](lock.md) section 4): a path, a Git commit or an archive;
   - `digest`: the `included-tree-v1` digest of the content at that origin;
   - `version`: the version that content declares.
 
@@ -115,8 +115,43 @@ An override accepts a version that a constraint rejects ([package-identity.md](p
 
 ## 6. Resolution
 
-How resolution reads the sources file, the selected descriptions and the projects they name, and the errors that stop it, is still to be specified, together with the lock.
+Resolution reads the sources file, the selected descriptions, and the projects they name, and either writes a lock ([lock.md](lock.md)) or fails. **No lock is written when it fails.**
+
+**Selected roots.** A resolution resolves some of the listed roots, or all of them; a full resolution selects every root. The sources file and every selected description are checked as a whole whatever the selection. The walk and the later steps run for each selected root, over its effective bindings and effective selection, and give it one closure. The lock is written only if every selected root resolves without errors, and then only their closures change ([lock.md](lock.md) section 7).
+
+**For each distinct effective selection**, resolution:
+
+1. **Checks the description.** It must exist (`provider-set-missing`) and be readable (`unreadable-provider-set`), its bytes must hash to the selected `sha256` (`provider-set-sha256-mismatch`), and it must follow `provider-set-v1` (`invalid-provider-set`).
+2. **Checks every entry, used or not.** The content at its origin must be obtainable and hold a project (`provider-set-content-unavailable`), with a valid `.project.json` (`provider-set-content-invalid`). It must have the declared digest and version (`provider-set-content-mismatch`). Every usage inside it must name an IRI the set provides (`provider-set-not-closed`).
+3. **Refuses an IRI from two places.** For each listed root, a workspace binding or one of the root's root bindings for an IRI that the root's effective selection provides is `ambiguous-iri`, used or not.
+4. **Records provided packages without usages.** Each is a captured package with `source: "providerSet"` and the entry's origin, version and digest. Its usages are not recorded or followed: the set is one unit, and cycles inside it are not package cycles. Step 2 makes this safe, because nothing inside the set can reach a package outside it.
+5. **Checks constraints as for any package.** A usage of a provided IRI is checked against the entry's version ([package-identity.md](package-identity.md) section 7).
+
+**Errors and their order.** Resolution stops at the first failing step, in this order:
+
+1. the sources file: `unreadable-sources` when it is missing, is not a regular file or cannot be read, and `invalid-sources` when it does not follow `project-sources-v1`;
+2. the provider-set descriptions (step 1 above): the workspace selection first, then root selections in the order of their roots;
+3. their entries, in the same order of descriptions and each description's array order (step 2);
+4. ambiguity (step 3), roots in UTF-8 byte order;
+5. the walk from each selected root, roots in UTF-8 byte order, which obtains each package:
+   - `invalid-root-manifest`: a root has no `.project.json`, or one that cannot be read or is not valid;
+   - `unbound-iri`: a used IRI with no binding and no provider-set entry;
+   - `unknown-revision`: a Git tag or branch the repository does not have;
+   - `live-package-missing`: a live binding's directory holds no project;
+   - `invalid-package-manifest`: a bound package's `.project.json` cannot be read or is not valid;
+   - `unavailable-origin`: content the resolver cannot obtain, for example an archive origin (not read yet), a repository it cannot reach, or a captured path that holds no project;
+6. results: `version-mismatch`, an exact constraint the bound version does not meet, with no override;
+7. cycles: `package-cycle`, among packages outside the provider set;
+8. unused inputs:
+   - `unused-override`: an override that applies in no closure of the lock that would be written, kept closures included;
+   - `unused-root-binding`: a root binding of a selected root that nothing in its closure uses.
+
+The step decides the code. Each step runs for every selected root before the next step starts. Within step 5, which problem is met first depends on the order of traversal, which the resolver defines.
+
+- **A selected description is checked once**, however many roots select it.
+- **An override for a root that is not selected** can fail a resolution of other roots with `unused-override`, when that root's kept closure does not yet record it. Resolving that root too is the remedy.
+- **A full resolution from the same inputs** gives the same lock bytes as before.
 
 ## 7. Test vectors
 
-[tests/fixtures/sources/](../../tests/fixtures/sources/) holds valid documents and invalid vectors, each invalid vector with every expected error as a code and a pointer, written by hand. It includes a real description of the standard library of the SysML v2 release `2026-05` (commit `de1070ae8e79c21532b8004fc663d47b35d0e9fa`).
+[tests/fixtures/sources/](../../tests/fixtures/sources/) holds valid documents and invalid vectors, each invalid vector with every expected error as a code and a pointer, written by hand. It includes a real description of the standard library of the SysML v2 release `2026-05` (commit `de1070ae8e79c21532b8004fc663d47b35d0e9fa`). The resolution steps and their errors are tested by the `resolution` cases in [tests/fixtures/lock/](../../tests/fixtures/lock/).

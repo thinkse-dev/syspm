@@ -5,12 +5,12 @@
       {
         "name": "freshness-base",
         "file": "freshness-base.project-sources.json",
-        "shows": "The base workspace of most invalid vectors: a live and a captured path binding, a Git binding at a tag, a provider-set selection."
+        "shows": "The freshness base workspace: a live and a captured path binding, a Git binding at a tag, a provider-set selection."
       },
       {
         "name": "multi-root",
         "file": "multi-root.project-sources.json",
-        "shows": "Three roots, an override for a root, a Git binding at a tag in the repository root, an unused binding."
+        "shows": "The sources behind the multi-root lock: three roots, an override for a root, a Git binding at a tag in the repository root, an unused binding."
       },
       {
         "name": "root-overrides",

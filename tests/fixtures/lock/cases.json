@@ -1,0 +1,2394 @@
+{
+  "_comment": "Vectors for project-lock-v1 (docs/specs/lock.md). 'valid' locks are files in valid/, in the fixed text; each must validate and be rewritten byte for byte. With 'built_from', the file must also be exactly the lock built from the base state of tests/fixtures/freshness/cases.json with the given 'before' edits. 'invalid' vectors are a valid lock with patch operations (set, remove, rename, append; written out in the fixed text without re-sorting), raw 'text', or 'hex'. 'expected' lists every error as [code, RFC 6901 pointer], written by hand. 'resolution' cases are base-state edits that must not produce a lock; resolution must fail with the given code (docs/specs/sources.md section 6). A lock holds one closure per root, so pointers into a closure start with /closures/<root>; 'resolution' cases with several roots resolve every listed root.",
+  "format": "project-lock-v1",
+  "valid": [
+    {
+      "name": "freshness-base",
+      "file": "freshness-base.project-lock.json",
+      "built_from": {
+        "before": {}
+      },
+      "shows": "The freshness base workspace: a live root, a live path binding, a captured path binding and a captured Git package. A builder must produce exactly this text."
+    },
+    {
+      "name": "unused-bindings",
+      "file": "unused-bindings.project-lock.json",
+      "built_from": {
+        "before": {
+          "bindings": [
+            {
+              "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "kind": "live",
+              "origin": {
+                "path": "libs/component-library"
+              }
+            },
+            {
+              "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "kind": "captured",
+              "origin": {
+                "path": "vendor/units-library"
+              }
+            },
+            {
+              "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "origin": {
+                "git": {
+                  "url": "https://example.invalid/upstream.git",
+                  "subdirectory": "libs/gauge-library",
+                  "tag": "v0.1.0"
+                }
+              }
+            },
+            {
+              "iri": "https://example.invalid/kits/𝔸-library.kpar",
+              "kind": "captured",
+              "origin": {
+                "path": "vendor/double-struck"
+              }
+            },
+            {
+              "iri": "https://example.invalid/kits/Ａ-library.kpar",
+              "kind": "captured",
+              "origin": {
+                "path": "vendor/fullwidth"
+              }
+            }
+          ]
+        }
+      },
+      "shows": "lock.md section 6: the base workspace with two bindings nothing uses. A closure records only the bindings its packages came from, so neither is in the lock. A builder must produce exactly this text."
+    },
+    {
+      "name": "utf8-order",
+      "file": "utf8-order.project-lock.json",
+      "shows": "lock.md section 9: the two IRIs of unused-bindings, now used by the root as live path packages. They contain U+FF21 and U+1D538, which sort one way by UTF-8 bytes (U+FF21 first) and the other by UTF-16 code units: bindings and usages are arrays and sort by UTF-8 bytes, while the keys of packages, an object, sort by UTF-16 code units.",
+      "built_from": {
+        "before": {
+          "tree": {
+            "libs/order-0/.project.json": {
+              "json": {
+                "name": "order-0",
+                "version": "1.0.0",
+                "usage": []
+              }
+            },
+            "libs/order-1/.project.json": {
+              "json": {
+                "name": "order-1",
+                "version": "1.0.0",
+                "usage": []
+              }
+            },
+            ".project.json": {
+              "json": {
+                "name": "vehicle-model",
+                "version": "0.1.0",
+                "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+                "usage": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                    "versionConstraint": "0.1.0"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "0.1.0"
+                  },
+                  {
+                    "resource": "https://example.invalid/kits/𝔸-library.kpar"
+                  },
+                  {
+                    "resource": "https://example.invalid/kits/Ａ-library.kpar"
+                  }
+                ]
+              }
+            }
+          },
+          "bindings": [
+            {
+              "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "kind": "live",
+              "origin": {
+                "path": "libs/component-library"
+              }
+            },
+            {
+              "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "kind": "captured",
+              "origin": {
+                "path": "vendor/units-library"
+              }
+            },
+            {
+              "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "origin": {
+                "git": {
+                  "url": "https://example.invalid/upstream.git",
+                  "subdirectory": "libs/gauge-library",
+                  "tag": "v0.1.0"
+                }
+              }
+            },
+            {
+              "iri": "https://example.invalid/kits/𝔸-library.kpar",
+              "kind": "live",
+              "origin": {
+                "path": "libs/order-0"
+              }
+            },
+            {
+              "iri": "https://example.invalid/kits/Ａ-library.kpar",
+              "kind": "live",
+              "origin": {
+                "path": "libs/order-1"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "provider-set",
+      "file": "provider-set.project-lock.json",
+      "built_from": {
+        "before": {
+          "tree": {
+            "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set providing units-library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/units-library.kpar\",\n      \"origin\": {\n        \"path\": \"vendor/units-library\"\n      },\n      \"version\": \"0.1.0\"\n    }\n  ]\n}\n"
+          },
+          "provider_set": {
+            "path": "providers/units-set.provider-set.json",
+            "sha256": "01f62388641754663259142918e4d11131e2c69e6df5ac83de883435dfac621e"
+          },
+          "bindings": [
+            {
+              "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "kind": "live",
+              "origin": {
+                "path": "libs/component-library"
+              }
+            },
+            {
+              "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "origin": {
+                "git": {
+                  "url": "https://example.invalid/upstream.git",
+                  "subdirectory": "libs/gauge-library",
+                  "tag": "v0.1.0"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "shows": "sources.md sections 4 and 6: units-library comes from the selected provider set (its description is in the workspace) instead of a binding. It is recorded as a captured package with source providerSet and no usages. A builder must produce exactly this text."
+    },
+    {
+      "name": "override-two-roots",
+      "file": "override-two-roots.project-lock.json",
+      "built_from": {
+        "before": {
+          "tree": {
+            "apps/test-rig/.project.json": {
+              "json": {
+                "name": "test-rig",
+                "version": "0.1.0",
+                "usage": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                    "versionConstraint": "0.1.0"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+                  }
+                ]
+              }
+            },
+            "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+            ".project.json": {
+              "json": {
+                "name": "vehicle-model",
+                "version": "0.1.0",
+                "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+                "usage": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                    "versionConstraint": "0.1.0"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "0.2.0"
+                  }
+                ]
+              }
+            }
+          },
+          "roots": [
+            ".",
+            "apps/test-rig"
+          ],
+          "overrides": [
+            {
+              "usedBy": ".",
+              "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "constraint": "0.2.0",
+              "accept": "0.1.0",
+              "reason": "0.2.0 is not released yet; 0.1.0 has the needed parts"
+            }
+          ]
+        }
+      },
+      "shows": "sources.md section 3, lock.md section 5: two roots share component-library and gauge-library (one instance each). The root asks for gauge 0.2.0 and an override accepts the bound 0.1.0 (overridden); test-rig uses gauge with no constraint (unconstrained). A builder must produce exactly this text."
+    },
+    {
+      "name": "git-branch",
+      "file": "git-branch.project-lock.json",
+      "built_from": {
+        "before": {
+          "bindings": [
+            {
+              "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "kind": "live",
+              "origin": {
+                "path": "libs/component-library"
+              }
+            },
+            {
+              "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "kind": "captured",
+              "origin": {
+                "path": "vendor/units-library"
+              }
+            },
+            {
+              "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "origin": {
+                "git": {
+                  "url": "https://example.invalid/upstream.git",
+                  "subdirectory": "libs/gauge-library",
+                  "branch": "main"
+                }
+              }
+            }
+          ],
+          "network": {
+            "tags": {
+              "v0.1.0": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+            },
+            "branches": {
+              "main": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+            }
+          }
+        }
+      },
+      "shows": "sources.md section 2: the Git binding follows branch main; the lock records the commit the branch pointed to (cc80556a…) and copies the binding as written. Otherwise identical to freshness-base. A builder must produce exactly this text."
+    },
+    {
+      "name": "minimal",
+      "file": "minimal.project-lock.json",
+      "shows": "One root with no usages and no provider set."
+    },
+    {
+      "name": "multi-root",
+      "file": "multi-root.project-lock.json",
+      "shows": "Three roots, one of which (libs/shared) is also a live dependency of the other two: its tree is in all three closures, with its version only where it is a live package. All four results; an override in one closure only; a provider-set package from an archive origin in every closure; a Git origin at the repository root. The sources file's unused binding is not recorded. Digest and archive hashes are illustrative."
+    },
+    {
+      "name": "root-binding",
+      "file": "root-binding.project-lock.json",
+      "shows": "lock.md sections 1 and 6: two roots; a root binding gives apps/test-rig a captured path copy of gauge-library, while root . has the Git tag. The closures record different packages for one IRI, each with its effective binding. Built from the freshness case different-packages-per-root.",
+      "built_from": {
+        "before": {
+          "tree": {
+            "apps/test-rig/.project.json": {
+              "json": {
+                "name": "test-rig",
+                "version": "0.1.0",
+                "usage": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                    "versionConstraint": "0.1.0"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "0.1.0"
+                  }
+                ]
+              }
+            },
+            "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+            "vendor/gauge-library-0.1.0/.project.json": {
+              "json": {
+                "name": "gauge-library",
+                "version": "0.1.0",
+                "description": "Changed-source fixture: library whose model bytes change while name and version stay the same",
+                "usage": []
+              }
+            },
+            "vendor/gauge-library-0.1.0/.meta.json": {
+              "json": {
+                "index": {
+                  "GaugeLib": "model/GaugeLib.sysml"
+                },
+                "created": "2026-11-08T12:00:00Z"
+              }
+            },
+            "vendor/gauge-library-0.1.0/model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n    }\n}\n"
+          },
+          "roots": [
+            ".",
+            "apps/test-rig"
+          ],
+          "root_bindings": [
+            {
+              "root": "apps/test-rig",
+              "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "kind": "captured",
+              "origin": {
+                "path": "vendor/gauge-library-0.1.0"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "byte-order-mark",
+      "shows": "shared-formats.md section 3: a byte order mark",
+      "base": "minimal",
+      "hex": "efbbbf7b0a202022636c6f7375726573223a207b0a20202020222e223a207b0a2020202020202262696e64696e6773223a205b5d2c0a202020202020226f7665727269646573223a205b5d2c0a202020202020227061636b61676573223a207b7d2c0a2020202020202270726f7669646572536574223a206e756c6c2c0a202020202020227472656573223a207b0a2020202020202020222e223a207b0a2020202020202020202022757361676573223a205b5d0a20202020202020207d0a2020202020207d0a202020207d0a20207d2c0a202022666f726d6174223a202270726f6a6563742d6c6f636b2d7631220a7d0a",
+      "expected": [
+        [
+          "byte-order-mark",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "number",
+      "shows": "shared-formats.md section 3: no JSON numbers",
+      "base": "minimal",
+      "text": "{\n  \"closures\": {\n    \".\": {\n      \"bindings\": [],\n      \"overrides\": [],\n      \"packages\": {},\n      \"providerSet\": 1,\n      \"trees\": {\n        \".\": {\n          \"usages\": []\n        }\n      }\n    }\n  },\n  \"format\": \"project-lock-v1\"\n}\n",
+      "expected": [
+        [
+          "number-not-allowed",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "duplicate-name",
+      "shows": "shared-formats.md section 3: a repeated property name",
+      "base": "minimal",
+      "text": "{\n  \"closures\": {\n    \".\": {\n      \"bindings\": [],\n      \"overrides\": [],\n      \"overrides\": [],\n      \"packages\": {},\n      \"providerSet\": null,\n      \"trees\": {\n        \".\": {\n          \"usages\": []\n        }\n      }\n    }\n  },\n  \"format\": \"project-lock-v1\"\n}\n",
+      "expected": [
+        [
+          "duplicate-name",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "missing-format",
+      "shows": "shared-formats.md section 4",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "format"
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "missing-format",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "unsupported-format",
+      "shows": "shared-formats.md section 4: an unknown format identifier is unsupported, not invalid",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "format"
+          ],
+          "value": "project-lock-v2"
+        }
+      ],
+      "expected": [
+        [
+          "unsupported-format",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "unknown-top-property",
+      "shows": "shared-formats.md section 4: an unknown property is an error, here a tool name (also forbidden by shared-formats.md section 6)",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "generatedBy"
+          ],
+          "value": "syspm 0.3.0"
+        }
+      ],
+      "expected": [
+        [
+          "unknown-property",
+          "/generatedBy"
+        ]
+      ]
+    },
+    {
+      "name": "missing-top-property",
+      "shows": "lock.md section 1: every closure property is required",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "overrides"
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "missing-property",
+          "/closures/./overrides"
+        ]
+      ]
+    },
+    {
+      "name": "unknown-usage-property",
+      "shows": "shared-formats.md section 4: an unknown property inside a usage",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages",
+            0,
+            "note"
+          ],
+          "value": "x"
+        }
+      ],
+      "expected": [
+        [
+          "unknown-property",
+          "/closures/./trees/./usages/0/note"
+        ]
+      ]
+    },
+    {
+      "name": "invalid-result",
+      "shows": "lock.md section 5: result is one of four values",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages",
+            0,
+            "result"
+          ],
+          "value": "ok"
+        }
+      ],
+      "expected": [
+        [
+          "invalid-value",
+          "/closures/./trees/./usages/0/result"
+        ]
+      ]
+    },
+    {
+      "name": "invalid-kind",
+      "shows": "lock.md section 3: kind is live or captured",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind"
+          ],
+          "value": "editable"
+        }
+      ],
+      "expected": [
+        [
+          "invalid-value",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1component-library.kpar/kind"
+        ]
+      ]
+    },
+    {
+      "name": "invalid-source",
+      "shows": "lock.md section 3: source is binding or providerSet",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "source"
+          ],
+          "value": "cache"
+        }
+      ],
+      "expected": [
+        [
+          "invalid-value",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar/source"
+        ]
+      ]
+    },
+    {
+      "name": "invalid-origin",
+      "shows": "lock.md section 4: an origin is exactly one of path, git, archive",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "origin"
+          ],
+          "value": {
+            "svn": "https://example.invalid/units"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "invalid-origin",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar/origin"
+        ]
+      ]
+    },
+    {
+      "name": "archive-path-and-url",
+      "shows": "lock.md section 4: an archive origin has a path or a url, not both",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/vehicle",
+            "packages",
+            "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+            "origin",
+            "archive",
+            "path"
+          ],
+          "value": "vendor/semantic.kpar"
+        }
+      ],
+      "expected": [
+        [
+          "invalid-origin",
+          "/closures/apps~1vehicle/packages/https:~1~1www.omg.org~1spec~1KerML~120250201~1Semantic-Library.kpar/origin/archive"
+        ]
+      ]
+    },
+    {
+      "name": "short-commit",
+      "shows": "shared-formats.md section 6, lock.md section 4: a Git origin records the full commit id",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin",
+            "git",
+            "commit"
+          ],
+          "value": "cc80556"
+        }
+      ],
+      "expected": [
+        [
+          "invalid-commit",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1gauge-library.kpar/origin/git/commit"
+        ]
+      ]
+    },
+    {
+      "name": "credentials-in-url",
+      "shows": "shared-formats.md section 6: no credentials in a repository URL",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin",
+            "git",
+            "url"
+          ],
+          "value": "https://token@example.invalid/upstream.git"
+        }
+      ],
+      "expected": [
+        [
+          "credentials-in-url",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1gauge-library.kpar/origin/git/url"
+        ]
+      ]
+    },
+    {
+      "name": "absolute-tree-path",
+      "shows": "shared-formats.md section 6: tree keys are workspace-relative paths",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "rename",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            "libs/component-library"
+          ],
+          "to": "/libs/component-library"
+        }
+      ],
+      "expected": [
+        [
+          "absolute-path",
+          "/closures/./trees/~1libs~1component-library"
+        ]
+      ]
+    },
+    {
+      "name": "not-nfc-root",
+      "shows": "shared-formats.md section 6: a closure's key is a root path, so it must already be NFC",
+      "base": "minimal",
+      "patch": [
+        {
+          "op": "rename",
+          "path": [
+            "closures",
+            "."
+          ],
+          "to": "Modèle"
+        }
+      ],
+      "expected": [
+        [
+          "not-nfc",
+          "/closures/Modèle"
+        ]
+      ]
+    },
+    {
+      "name": "uppercase-digest",
+      "shows": "lock.md section 3, included-tree.md: a digest value is 64 lowercase hex digits",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "digest",
+            "value"
+          ],
+          "value": "2FAACC0D62A4139493B03A6EA1C43CAEFCBB749D5443F78A958F203A729429A7"
+        }
+      ],
+      "expected": [
+        [
+          "invalid-digest",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar/digest"
+        ]
+      ]
+    },
+    {
+      "name": "duplicate-usage",
+      "shows": "lock.md section 5: usages are a set",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "append",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages"
+          ],
+          "value": {
+            "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "result": "satisfied",
+            "versionConstraint": "0.1.0"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "duplicate-entry",
+          "/closures/./trees/./usages/2"
+        ]
+      ]
+    },
+    {
+      "name": "duplicate-binding",
+      "shows": "lock.md section 6: one binding per IRI",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "append",
+          "path": [
+            "closures",
+            ".",
+            "bindings"
+          ],
+          "value": {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "origin": {
+              "path": "vendor/units-library"
+            },
+            "kind": "live"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "duplicate-entry",
+          "/closures/./bindings/3"
+        ]
+      ]
+    },
+    {
+      "name": "root-without-tree",
+      "shows": "lock.md section 8: every root has a tree",
+      "base": "minimal",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            "."
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "missing-tree",
+          "/closures/."
+        ]
+      ]
+    },
+    {
+      "name": "live-without-tree",
+      "shows": "lock.md section 8: a live package's origin has a tree",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            "libs/component-library"
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "missing-tree",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1component-library.kpar/origin/path"
+        ]
+      ]
+    },
+    {
+      "name": "unused-tree",
+      "shows": "lock.md section 8: a tree is a root or a live package's origin",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            "docs/old"
+          ],
+          "value": {
+            "usages": []
+          }
+        }
+      ],
+      "expected": [
+        [
+          "unused-tree",
+          "/closures/./trees/docs~1old"
+        ]
+      ]
+    },
+    {
+      "name": "live-tree-without-version",
+      "shows": "lock.md section 2: a live package's tree records its version",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            "libs/component-library",
+            "version"
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-tree",
+          "/closures/./trees/libs~1component-library"
+        ]
+      ]
+    },
+    {
+      "name": "root-tree-with-version",
+      "shows": "lock.md section 2: a root that is not used as a package records no version (not an input)",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "version"
+          ],
+          "value": "0.1.0"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-tree",
+          "/closures/./trees/."
+        ]
+      ]
+    },
+    {
+      "name": "live-with-digest",
+      "shows": "lock.md section 3, freshness.md section 2: a live package has no digest",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "digest"
+          ],
+          "value": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-package",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1component-library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "captured-without-digest",
+      "shows": "lock.md section 3: a captured package has a digest",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "digest"
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-package",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "live-from-git",
+      "shows": "lock.md section 8: a live package's origin is a path; its tree is then unused",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "origin"
+          ],
+          "value": {
+            "git": {
+              "commit": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+              "subdirectory": ".",
+              "url": "https://example.invalid/component.git"
+            }
+          }
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-package",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1component-library.kpar"
+        ],
+        [
+          "unused-tree",
+          "/closures/./trees/libs~1component-library"
+        ]
+      ]
+    },
+    {
+      "name": "missing-binding",
+      "shows": "lock.md section 6: a package from a binding has its binding recorded",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "bindings",
+            2
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "missing-binding",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar/source"
+        ]
+      ]
+    },
+    {
+      "name": "unknown-package",
+      "shows": "lock.md section 8: every usage names a recorded package. Its binding is removed too, since a closure records only the bindings its packages use.",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/units-library.kpar"
+          ]
+        },
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "bindings",
+            2
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "unknown-package",
+          "/closures/./trees/libs~1component-library/usages/0/resource"
+        ]
+      ]
+    },
+    {
+      "name": "unreachable-package",
+      "shows": "lock.md section 8: every package is reachable from a root (here a provider-set package nothing uses)",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/extra-library.kpar"
+          ],
+          "value": {
+            "digest": {
+              "algorithm": "sha256",
+              "format": "included-tree-v1",
+              "policy": "default-v1",
+              "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+            },
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            },
+            "source": "providerSet",
+            "version": "1.0.0"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "unreachable-package",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1extra-library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "package-cycle",
+      "shows": "sources.md section 6, lock.md section 8: package cycles are rejected; every package on the cycle is reported",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "append",
+          "path": [
+            "closures",
+            ".",
+            "packages",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "usages"
+          ],
+          "value": {
+            "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "result": "satisfied",
+            "versionConstraint": "0.1.0"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "package-cycle",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1component-library.kpar"
+        ],
+        [
+          "package-cycle",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "satisfied-but-mismatched",
+      "shows": "sources.md section 6, lock.md section 5: an exact constraint the bound version does not meet cannot be recorded as satisfied",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages",
+            0,
+            "versionConstraint"
+          ],
+          "value": "0.2.0"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/./trees/./usages/0/result"
+        ]
+      ]
+    },
+    {
+      "name": "empty-constraint-is-unsupported",
+      "shows": "lock.md section 5, freshness.md section 4: an empty constraint is unsupported, not unconstrained",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages",
+            0,
+            "versionConstraint"
+          ],
+          "value": ""
+        },
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages",
+            0,
+            "result"
+          ],
+          "value": "unconstrained"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/./trees/./usages/0/result"
+        ]
+      ]
+    },
+    {
+      "name": "build-metadata-is-unsupported",
+      "shows": "lock.md section 5, package-identity.md section 4: 0.1.0+b is not an exact constraint, even against a bound version with the identical string",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            "libs/component-library",
+            "version"
+          ],
+          "value": "0.1.0+b"
+        },
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages",
+            0,
+            "versionConstraint"
+          ],
+          "value": "0.1.0+b"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/./trees/./usages/0/result"
+        ]
+      ]
+    },
+    {
+      "name": "absent-constraint-recorded-satisfied",
+      "shows": "lock.md section 5: an absent constraint is unconstrained",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures",
+            ".",
+            "trees",
+            ".",
+            "usages",
+            0,
+            "versionConstraint"
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/./trees/./usages/0/result"
+        ]
+      ]
+    },
+    {
+      "name": "overridden-without-override",
+      "shows": "lock.md sections 5 and 8: overridden needs a matching override",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/test-rig",
+            "overrides"
+          ],
+          "value": []
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/apps~1test-rig/trees/apps~1test-rig/usages/0/result"
+        ]
+      ]
+    },
+    {
+      "name": "override-for-another-owner",
+      "shows": "sources.md section 3, lock.md section 5: an override applies to the usages of the owner it names; moved to another owner it applies to nothing",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/test-rig",
+            "overrides",
+            0,
+            "usedBy"
+          ],
+          "value": "https://example.invalid/libs/shared.kpar"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/apps~1test-rig/trees/apps~1test-rig/usages/0/result"
+        ],
+        [
+          "unused-override",
+          "/closures/apps~1test-rig/overrides/0"
+        ]
+      ]
+    },
+    {
+      "name": "unsupported-recorded-satisfied",
+      "shows": "lock.md section 5: a range is unsupported, whatever version is bound",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/vehicle",
+            "trees",
+            "libs/shared",
+            "usages",
+            0,
+            "result"
+          ],
+          "value": "satisfied"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/apps~1vehicle/trees/libs~1shared/usages/0/result"
+        ]
+      ]
+    },
+    {
+      "name": "kind-on-git-binding",
+      "shows": "sources.md section 2: a Git binding is always captured and has no kind",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "bindings",
+            1,
+            "kind"
+          ],
+          "value": "captured"
+        }
+      ],
+      "expected": [
+        [
+          "property-not-allowed",
+          "/closures/./bindings/1/kind"
+        ]
+      ]
+    },
+    {
+      "name": "git-tag-and-commit",
+      "shows": "sources.md section 2: a Git request names exactly one of commit, tag, branch",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "bindings",
+            1,
+            "origin",
+            "git",
+            "commit"
+          ],
+          "value": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+        }
+      ],
+      "expected": [
+        [
+          "invalid-origin",
+          "/closures/./bindings/1/origin/git"
+        ]
+      ]
+    },
+    {
+      "name": "override-inexact-constraint",
+      "shows": "sources.md section 3: an override is written against an exact constraint",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/test-rig",
+            "overrides",
+            0,
+            "constraint"
+          ],
+          "value": "^0.1.0"
+        }
+      ],
+      "expected": [
+        [
+          "inexact-constraint",
+          "/closures/apps~1test-rig/overrides/0/constraint"
+        ]
+      ]
+    },
+    {
+      "name": "binding-kind-mismatch",
+      "shows": "lock.md section 8: a package from a live path binding is live",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "bindings",
+            2,
+            "kind"
+          ],
+          "value": "live"
+        }
+      ],
+      "expected": [
+        [
+          "binding-mismatch",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "binding-commit-mismatch",
+      "shows": "lock.md section 8: a Git binding at a commit gives a package at that commit",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "bindings",
+            1,
+            "origin",
+            "git"
+          ],
+          "value": {
+            "commit": "1edc2e520f81db9ad48260ba54b936d34ab848b4",
+            "subdirectory": "libs/gauge-library",
+            "url": "https://example.invalid/upstream.git"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "binding-mismatch",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1gauge-library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "binding-path-mismatch",
+      "shows": "lock.md section 8: a path binding gives a package at that path",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "bindings",
+            2,
+            "origin",
+            "path"
+          ],
+          "value": "vendor/units-library-copy"
+        }
+      ],
+      "expected": [
+        [
+          "binding-mismatch",
+          "/closures/./packages/https:~1~1example.invalid~1syspm-experiment~1units-library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "ambiguous-iri",
+      "shows": "sources.md section 6: an IRI from both a binding and the provider set",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "append",
+          "path": [
+            "closures",
+            "libs/shared",
+            "bindings"
+          ],
+          "value": {
+            "iri": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/semantic"
+            }
+          }
+        }
+      ],
+      "expected": [
+        [
+          "ambiguous-iri",
+          "/closures/libs~1shared/packages/https:~1~1www.omg.org~1spec~1KerML~120250201~1Semantic-Library.kpar/source"
+        ]
+      ]
+    },
+    {
+      "name": "missing-provider-set",
+      "shows": "sources.md section 6: a provider-set package needs a selected provider set",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "libs/shared",
+            "providerSet"
+          ],
+          "value": null
+        }
+      ],
+      "expected": [
+        [
+          "missing-provider-set",
+          "/closures/libs~1shared/packages/https:~1~1www.omg.org~1spec~1KerML~120250201~1Semantic-Library.kpar/source"
+        ]
+      ]
+    },
+    {
+      "name": "provider-set-package-with-usages",
+      "shows": "sources.md section 6: a provider-set package records no usages",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "libs/shared",
+            "packages",
+            "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+            "usages"
+          ],
+          "value": []
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-package",
+          "/closures/libs~1shared/packages/https:~1~1www.omg.org~1spec~1KerML~120250201~1Semantic-Library.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "stale-override",
+      "shows": "sources.md section 3: an override written against another constraint neither applies nor is used",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/test-rig",
+            "overrides",
+            0,
+            "constraint"
+          ],
+          "value": "0.0.9"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-result",
+          "/closures/apps~1test-rig/trees/apps~1test-rig/usages/0/result"
+        ],
+        [
+          "unused-override",
+          "/closures/apps~1test-rig/overrides/0"
+        ]
+      ]
+    },
+    {
+      "name": "unused-override",
+      "shows": "lock.md sections 6 and 8: a closure records only the overrides that apply in it",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "append",
+          "path": [
+            "closures",
+            "apps/vehicle",
+            "overrides"
+          ],
+          "value": {
+            "accept": "0.1.1",
+            "constraint": "2.0.0",
+            "iri": "https://example.invalid/libs/shared.kpar",
+            "reason": "Not needed",
+            "usedBy": "apps/vehicle"
+          }
+        }
+      ],
+      "expected": [
+        [
+          "unused-override",
+          "/closures/apps~1vehicle/overrides/0"
+        ]
+      ]
+    },
+    {
+      "name": "empty-closures",
+      "shows": "lock.md section 1: a lock holds at least one closure",
+      "base": "minimal",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures"
+          ],
+          "value": {}
+        }
+      ],
+      "expected": [
+        [
+          "invalid-value",
+          "/closures"
+        ]
+      ]
+    },
+    {
+      "name": "missing-closures",
+      "shows": "lock.md section 1: closures is required",
+      "base": "minimal",
+      "patch": [
+        {
+          "op": "remove",
+          "path": [
+            "closures"
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "missing-property",
+          "/closures"
+        ]
+      ]
+    },
+    {
+      "name": "old-top-level-shape",
+      "shows": "lock.md section 1: roots, trees and the other closure properties are not top-level properties",
+      "base": "minimal",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "roots"
+          ],
+          "value": [
+            "."
+          ]
+        }
+      ],
+      "expected": [
+        [
+          "unknown-property",
+          "/roots"
+        ]
+      ]
+    },
+    {
+      "name": "unknown-closure-property",
+      "shows": "lock.md section 1: a closure has exactly five properties",
+      "base": "minimal",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            ".",
+            "note"
+          ],
+          "value": "x"
+        }
+      ],
+      "expected": [
+        [
+          "unknown-property",
+          "/closures/./note"
+        ]
+      ]
+    },
+    {
+      "name": "absolute-closure-key",
+      "shows": "shared-formats.md section 6: a closure's key is a workspace path",
+      "base": "minimal",
+      "patch": [
+        {
+          "op": "rename",
+          "path": [
+            "closures",
+            "."
+          ],
+          "to": "/abs"
+        }
+      ],
+      "expected": [
+        [
+          "absolute-path",
+          "/closures/~1abs"
+        ]
+      ]
+    },
+    {
+      "name": "unused-binding",
+      "shows": "lock.md sections 6 and 8: a closure records only the bindings its packages came from",
+      "base": "freshness-base",
+      "patch": [
+        {
+          "op": "append",
+          "path": [
+            "closures",
+            ".",
+            "bindings"
+          ],
+          "value": {
+            "iri": "https://example.invalid/syspm-experiment/extra-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/extra"
+            }
+          }
+        }
+      ],
+      "expected": [
+        [
+          "unused-binding",
+          "/closures/./bindings/3"
+        ]
+      ]
+    },
+    {
+      "name": "override-names-other-root",
+      "shows": "lock.md section 8, sources.md section 3: in a closure, usedBy is its root or a package IRI",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/test-rig",
+            "overrides",
+            0,
+            "usedBy"
+          ],
+          "value": "apps/vehicle"
+        }
+      ],
+      "expected": [
+        [
+          "unknown-root",
+          "/closures/apps~1test-rig/overrides/0/usedBy"
+        ]
+      ]
+    },
+    {
+      "name": "shared-tree-usages-differ",
+      "shows": "lock.md section 8: libs/shared is a tree in all three closures; changed in the last, it is reported once, there",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "libs/shared",
+            "trees",
+            "libs/shared",
+            "usages",
+            0,
+            "versionConstraint"
+          ],
+          "value": "^1.2.0"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-tree",
+          "/closures/libs~1shared/trees/libs~1shared"
+        ]
+      ]
+    },
+    {
+      "name": "shared-tree-usages-differ-first",
+      "shows": "lock.md section 8: changed in the first closure, both later closures differ from it",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/test-rig",
+            "trees",
+            "libs/shared",
+            "usages",
+            0,
+            "versionConstraint"
+          ],
+          "value": "^1.2.0"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-tree",
+          "/closures/apps~1vehicle/trees/libs~1shared"
+        ],
+        [
+          "inconsistent-tree",
+          "/closures/libs~1shared/trees/libs~1shared"
+        ]
+      ]
+    },
+    {
+      "name": "shared-tree-version-differs",
+      "shows": "lock.md section 8: a shared live directory has one version; libs/shared's own closure records none, so only apps/vehicle is reported",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/vehicle",
+            "trees",
+            "libs/shared",
+            "version"
+          ],
+          "value": "2.0.1"
+        },
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/vehicle",
+            "trees",
+            "apps/vehicle",
+            "usages",
+            1,
+            "versionConstraint"
+          ],
+          "value": "2.0.1"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-tree",
+          "/closures/apps~1vehicle/trees/libs~1shared"
+        ]
+      ]
+    },
+    {
+      "name": "same-binding-other-commit",
+      "shows": "lock.md section 8: the same tag binding in two closures records the same commit",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/vehicle",
+            "packages",
+            "https://example.invalid/libs/gauge.kpar",
+            "origin",
+            "git",
+            "commit"
+          ],
+          "value": "2f0e1d2c3b4a59687766554433221100ffeeddcc"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-closures",
+          "/closures/apps~1vehicle/packages/https:~1~1example.invalid~1libs~1gauge.kpar"
+        ]
+      ]
+    },
+    {
+      "name": "same-selection-other-digest",
+      "shows": "lock.md section 8: the same selection gives the same provided package in every closure; the fault is reported in apps/vehicle only",
+      "base": "multi-root",
+      "patch": [
+        {
+          "op": "set",
+          "path": [
+            "closures",
+            "apps/vehicle",
+            "packages",
+            "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+            "digest",
+            "value"
+          ],
+          "value": "d2573aba99650000000000000000000000000000000000000000000000000001"
+        }
+      ],
+      "expected": [
+        [
+          "inconsistent-closures",
+          "/closures/apps~1vehicle/packages/https:~1~1www.omg.org~1spec~1KerML~120250201~1Semantic-Library.kpar"
+        ]
+      ]
+    }
+  ],
+  "resolution": [
+    {
+      "name": "unbound-iri",
+      "shows": "sources.md section 6: a used IRI with no binding and no provider set entry",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          }
+        ]
+      },
+      "expected": "unbound-iri"
+    },
+    {
+      "name": "version-mismatch",
+      "shows": "sources.md section 6, package-identity.md section 5: a bound version the exact constraint rejects, with no override",
+      "before": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.2.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": "version-mismatch"
+    },
+    {
+      "name": "package-cycle",
+      "shows": "sources.md section 6: component-library and units-library use each other",
+      "before": {
+        "tree": {
+          "vendor/units-library/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": "package-cycle"
+    },
+    {
+      "name": "unused-override",
+      "shows": "sources.md section 3: an override that makes no usage overridden",
+      "before": {
+        "overrides": [
+          {
+            "usedBy": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.1.0",
+            "accept": "0.1.1",
+            "reason": "Not needed"
+          }
+        ]
+      },
+      "expected": "unused-override"
+    },
+    {
+      "name": "ambiguous-iri",
+      "shows": "sources.md section 6: units-library is both bound and provided",
+      "before": {
+        "tree": {
+          "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set providing units-library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/units-library.kpar\",\n      \"origin\": {\n        \"path\": \"vendor/units-library\"\n      },\n      \"version\": \"0.1.0\"\n    }\n  ]\n}\n"
+        },
+        "provider_set": {
+          "path": "providers/units-set.provider-set.json",
+          "sha256": "01f62388641754663259142918e4d11131e2c69e6df5ac83de883435dfac621e"
+        }
+      },
+      "expected": "ambiguous-iri"
+    },
+    {
+      "name": "provider-set-sha256-mismatch",
+      "shows": "sources.md section 4: the description's bytes are not the selected ones",
+      "before": {
+        "tree": {
+          "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set providing units-library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/units-library.kpar\",\n      \"origin\": {\n        \"path\": \"vendor/units-library\"\n      },\n      \"version\": \"0.1.0\"\n    }\n  ]\n}\n"
+        },
+        "provider_set": {
+          "path": "providers/units-set.provider-set.json",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": "provider-set-sha256-mismatch"
+    },
+    {
+      "name": "provider-set-missing",
+      "shows": "sources.md section 4: the selected description does not exist",
+      "before": {
+        "provider_set": {
+          "path": "providers/none.provider-set.json",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "expected": "provider-set-missing"
+    },
+    {
+      "name": "invalid-provider-set",
+      "shows": "sources.md section 4: a description that breaks its schema (no name)",
+      "before": {
+        "tree": {
+          "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"provides\": []\n}\n"
+        },
+        "provider_set": {
+          "path": "providers/units-set.provider-set.json",
+          "sha256": "9e6c9aaeddb2e346ee20ab70aab9f64015150d755cd44a8f2bb07aa5f520dacc"
+        }
+      },
+      "expected": "invalid-provider-set"
+    },
+    {
+      "name": "provider-set-content-mismatch",
+      "shows": "sources.md section 4: a provided project whose content is not the declared digest",
+      "before": {
+        "tree": {
+          "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set providing units-library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/units-library.kpar\",\n      \"origin\": {\n        \"path\": \"vendor/units-library\"\n      },\n      \"version\": \"0.1.0\"\n    }\n  ]\n}\n"
+        },
+        "provider_set": {
+          "path": "providers/units-set.provider-set.json",
+          "sha256": "9f7b16b9d87834f4bcae53f4e075a49421e46dcd38fd09d6107e4a892226723f"
+        },
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": "provider-set-content-mismatch"
+    },
+    {
+      "name": "provider-set-not-closed",
+      "shows": "sources.md section 6: a provided project uses an IRI the set does not provide",
+      "before": {
+        "tree": {
+          "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set that is not closed\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"c65fb504558f2b3e709b95484828ccf786f9ff817063a3ddc259e200ee9981b8\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/component-library.kpar\",\n      \"origin\": {\n        \"path\": \"libs/component-library\"\n      },\n      \"version\": \"0.1.0\"\n    }\n  ]\n}\n"
+        },
+        "provider_set": {
+          "path": "providers/units-set.provider-set.json",
+          "sha256": "0d9ed7d542b44e7670970002cd0ad87c9b59cbcfdf07c10ba289a7af3495105a"
+        },
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": "provider-set-not-closed"
+    },
+    {
+      "name": "invalid-sources",
+      "shows": "sources.md section 2: a path binding without kind",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": "invalid-sources"
+    },
+    {
+      "name": "unknown-revision",
+      "shows": "sources.md section 2: a tag the repository does not have",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v9.9.9"
+              }
+            }
+          }
+        ]
+      },
+      "expected": "unknown-revision"
+    },
+    {
+      "name": "unknown-branch",
+      "shows": "sources.md section 2: a branch the repository does not have",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "branch": "main"
+              }
+            }
+          }
+        ],
+        "network": {
+          "tags": {
+            "v0.1.0": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+          }
+        }
+      },
+      "expected": "unknown-revision"
+    },
+    {
+      "name": "live-package-missing",
+      "shows": "sources.md section 6: a live binding's directory holds no project",
+      "before": {
+        "tree": {
+          "libs/component-library/.project.json": null
+        }
+      },
+      "expected": "live-package-missing"
+    },
+    {
+      "name": "unused-root-binding",
+      "shows": "sources.md section 6 step 8: a root binding nothing in its root's closure uses",
+      "before": {
+        "root_bindings": [
+          {
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/extra-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          }
+        ]
+      },
+      "expected": "unused-root-binding"
+    },
+    {
+      "name": "root-binding-unknown-root",
+      "shows": "sources.md section 6 step 1: a root binding for a root that is not listed",
+      "before": {
+        "root_bindings": [
+          {
+            "root": "apps/missing",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          }
+        ]
+      },
+      "expected": "invalid-sources"
+    },
+    {
+      "name": "root-selection-missing",
+      "shows": "sources.md section 6 step 2: a root selection's description must exist",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": []
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "root_provider_sets": [
+          {
+            "root": "apps/test-rig",
+            "providerSet": {
+              "path": "providers/none.provider-set.json",
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          }
+        ]
+      },
+      "expected": "provider-set-missing"
+    },
+    {
+      "name": "ambiguous-through-root-selection",
+      "shows": "sources.md section 6 step 4: root . selects a set providing units-library, which a workspace binding also binds",
+      "before": {
+        "tree": {
+          "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set providing units-library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/units-library.kpar\",\n      \"origin\": {\n        \"path\": \"vendor/units-library\"\n      },\n      \"version\": \"0.1.0\"\n    }\n  ]\n}\n"
+        },
+        "root_provider_sets": [
+          {
+            "root": ".",
+            "providerSet": {
+              "path": "providers/units-set.provider-set.json",
+              "sha256": "01f62388641754663259142918e4d11131e2c69e6df5ac83de883435dfac621e"
+            }
+          }
+        ]
+      },
+      "expected": "ambiguous-iri"
+    },
+    {
+      "name": "version-mismatch-second-root",
+      "shows": "sources.md section 6 step 6: a version mismatch in any selected root fails the resolution",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.2.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "expected": "version-mismatch"
+    },
+    {
+      "name": "unused-override-in-every-closure",
+      "shows": "sources.md section 6 step 8: an override for apps/test-rig that applies in no closure",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "overrides": [
+          {
+            "usedBy": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.1.0",
+            "accept": "0.1.1",
+            "reason": "Not needed"
+          }
+        ]
+      },
+      "expected": "unused-override"
+    }
+  ]
+}

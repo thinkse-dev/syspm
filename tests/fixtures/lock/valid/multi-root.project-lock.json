@@ -1,0 +1,244 @@
+{
+  "closures": {
+    "apps/test-rig": {
+      "bindings": [
+        {
+          "iri": "https://example.invalid/libs/gauge.kpar",
+          "origin": {
+            "git": {
+              "subdirectory": ".",
+              "tag": "v0.1.1",
+              "url": "https://example.invalid/gauge.git"
+            }
+          }
+        },
+        {
+          "iri": "https://example.invalid/libs/shared.kpar",
+          "kind": "live",
+          "origin": {
+            "path": "libs/shared"
+          }
+        }
+      ],
+      "overrides": [
+        {
+          "accept": "0.1.1",
+          "constraint": "0.1.0",
+          "iri": "https://example.invalid/libs/gauge.kpar",
+          "reason": "Needs the 0.1.1 bug fix before 0.2.0 is released",
+          "usedBy": "apps/test-rig"
+        }
+      ],
+      "packages": {
+        "https://example.invalid/libs/gauge.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "521cdee328637a560a7a648ae0eab76172a2ecd72955e73699939287f0aff518"
+          },
+          "kind": "captured",
+          "origin": {
+            "git": {
+              "commit": "1edc2e52b0ab1d7b7e1c1d4e7f6a3a2b9c8d7e6f",
+              "subdirectory": ".",
+              "url": "https://example.invalid/gauge.git"
+            }
+          },
+          "source": "binding",
+          "usages": [],
+          "version": "0.1.1"
+        },
+        "https://example.invalid/libs/shared.kpar": {
+          "kind": "live",
+          "origin": {
+            "path": "libs/shared"
+          },
+          "source": "binding"
+        },
+        "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "d2573aba99650000000000000000000000000000000000000000000000000000"
+          },
+          "kind": "captured",
+          "origin": {
+            "archive": {
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+              "url": "https://example.invalid/stdlib/Kernel_Semantic_Library-1.1.0-dev.20260501.kpar"
+            }
+          },
+          "source": "providerSet",
+          "version": "1.1.0-dev.20260501"
+        }
+      },
+      "providerSet": {
+        "path": "providers/kerml-1.1-dev.json",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "trees": {
+        "apps/test-rig": {
+          "usages": [
+            {
+              "resource": "https://example.invalid/libs/gauge.kpar",
+              "result": "overridden",
+              "versionConstraint": "0.1.0"
+            },
+            {
+              "resource": "https://example.invalid/libs/shared.kpar",
+              "result": "satisfied",
+              "versionConstraint": "2.0.0"
+            }
+          ]
+        },
+        "libs/shared": {
+          "usages": [
+            {
+              "resource": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+              "result": "unsupported",
+              "versionConstraint": "^1.1.0-dev.20260501"
+            }
+          ],
+          "version": "2.0.0"
+        }
+      }
+    },
+    "apps/vehicle": {
+      "bindings": [
+        {
+          "iri": "https://example.invalid/libs/gauge.kpar",
+          "origin": {
+            "git": {
+              "subdirectory": ".",
+              "tag": "v0.1.1",
+              "url": "https://example.invalid/gauge.git"
+            }
+          }
+        },
+        {
+          "iri": "https://example.invalid/libs/shared.kpar",
+          "kind": "live",
+          "origin": {
+            "path": "libs/shared"
+          }
+        }
+      ],
+      "overrides": [],
+      "packages": {
+        "https://example.invalid/libs/gauge.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "521cdee328637a560a7a648ae0eab76172a2ecd72955e73699939287f0aff518"
+          },
+          "kind": "captured",
+          "origin": {
+            "git": {
+              "commit": "1edc2e52b0ab1d7b7e1c1d4e7f6a3a2b9c8d7e6f",
+              "subdirectory": ".",
+              "url": "https://example.invalid/gauge.git"
+            }
+          },
+          "source": "binding",
+          "usages": [],
+          "version": "0.1.1"
+        },
+        "https://example.invalid/libs/shared.kpar": {
+          "kind": "live",
+          "origin": {
+            "path": "libs/shared"
+          },
+          "source": "binding"
+        },
+        "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "d2573aba99650000000000000000000000000000000000000000000000000000"
+          },
+          "kind": "captured",
+          "origin": {
+            "archive": {
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+              "url": "https://example.invalid/stdlib/Kernel_Semantic_Library-1.1.0-dev.20260501.kpar"
+            }
+          },
+          "source": "providerSet",
+          "version": "1.1.0-dev.20260501"
+        }
+      },
+      "providerSet": {
+        "path": "providers/kerml-1.1-dev.json",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "trees": {
+        "apps/vehicle": {
+          "usages": [
+            {
+              "resource": "https://example.invalid/libs/gauge.kpar",
+              "result": "unconstrained"
+            },
+            {
+              "resource": "https://example.invalid/libs/shared.kpar",
+              "result": "satisfied",
+              "versionConstraint": "2.0.0"
+            }
+          ]
+        },
+        "libs/shared": {
+          "usages": [
+            {
+              "resource": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+              "result": "unsupported",
+              "versionConstraint": "^1.1.0-dev.20260501"
+            }
+          ],
+          "version": "2.0.0"
+        }
+      }
+    },
+    "libs/shared": {
+      "bindings": [],
+      "overrides": [],
+      "packages": {
+        "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "d2573aba99650000000000000000000000000000000000000000000000000000"
+          },
+          "kind": "captured",
+          "origin": {
+            "archive": {
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+              "url": "https://example.invalid/stdlib/Kernel_Semantic_Library-1.1.0-dev.20260501.kpar"
+            }
+          },
+          "source": "providerSet",
+          "version": "1.1.0-dev.20260501"
+        }
+      },
+      "providerSet": {
+        "path": "providers/kerml-1.1-dev.json",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "trees": {
+        "libs/shared": {
+          "usages": [
+            {
+              "resource": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+              "result": "unsupported",
+              "versionConstraint": "^1.1.0-dev.20260501"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "format": "project-lock-v1"
+}

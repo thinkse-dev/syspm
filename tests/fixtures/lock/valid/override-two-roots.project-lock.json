@@ -1,0 +1,216 @@
+{
+  "closures": {
+    ".": {
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+          "kind": "live",
+          "origin": {
+            "path": "libs/component-library"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+          "origin": {
+            "git": {
+              "subdirectory": "libs/gauge-library",
+              "tag": "v0.1.0",
+              "url": "https://example.invalid/upstream.git"
+            }
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "vendor/units-library"
+          }
+        }
+      ],
+      "overrides": [
+        {
+          "accept": "0.1.0",
+          "constraint": "0.2.0",
+          "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+          "reason": "0.2.0 is not released yet; 0.1.0 has the needed parts",
+          "usedBy": "."
+        }
+      ],
+      "packages": {
+        "https://example.invalid/syspm-experiment/component-library.kpar": {
+          "kind": "live",
+          "origin": {
+            "path": "libs/component-library"
+          },
+          "source": "binding"
+        },
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+          },
+          "kind": "captured",
+          "origin": {
+            "git": {
+              "commit": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+              "subdirectory": "libs/gauge-library",
+              "url": "https://example.invalid/upstream.git"
+            }
+          },
+          "source": "binding",
+          "usages": [],
+          "version": "0.1.0"
+        },
+        "https://example.invalid/syspm-experiment/units-library.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          },
+          "kind": "captured",
+          "origin": {
+            "path": "vendor/units-library"
+          },
+          "source": "binding",
+          "usages": [],
+          "version": "0.1.0"
+        }
+      },
+      "providerSet": {
+        "path": "providers/example-set-a.provider-set.json",
+        "sha256": "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+      },
+      "trees": {
+        ".": {
+          "usages": [
+            {
+              "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "result": "satisfied",
+              "versionConstraint": "0.1.0"
+            },
+            {
+              "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "result": "overridden",
+              "versionConstraint": "0.2.0"
+            }
+          ]
+        },
+        "libs/component-library": {
+          "usages": [
+            {
+              "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "result": "satisfied",
+              "versionConstraint": "0.1.0"
+            }
+          ],
+          "version": "0.1.0"
+        }
+      }
+    },
+    "apps/test-rig": {
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+          "kind": "live",
+          "origin": {
+            "path": "libs/component-library"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+          "origin": {
+            "git": {
+              "subdirectory": "libs/gauge-library",
+              "tag": "v0.1.0",
+              "url": "https://example.invalid/upstream.git"
+            }
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "vendor/units-library"
+          }
+        }
+      ],
+      "overrides": [],
+      "packages": {
+        "https://example.invalid/syspm-experiment/component-library.kpar": {
+          "kind": "live",
+          "origin": {
+            "path": "libs/component-library"
+          },
+          "source": "binding"
+        },
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+          },
+          "kind": "captured",
+          "origin": {
+            "git": {
+              "commit": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+              "subdirectory": "libs/gauge-library",
+              "url": "https://example.invalid/upstream.git"
+            }
+          },
+          "source": "binding",
+          "usages": [],
+          "version": "0.1.0"
+        },
+        "https://example.invalid/syspm-experiment/units-library.kpar": {
+          "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          },
+          "kind": "captured",
+          "origin": {
+            "path": "vendor/units-library"
+          },
+          "source": "binding",
+          "usages": [],
+          "version": "0.1.0"
+        }
+      },
+      "providerSet": {
+        "path": "providers/example-set-a.provider-set.json",
+        "sha256": "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+      },
+      "trees": {
+        "apps/test-rig": {
+          "usages": [
+            {
+              "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+              "result": "satisfied",
+              "versionConstraint": "0.1.0"
+            },
+            {
+              "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+              "result": "unconstrained"
+            }
+          ]
+        },
+        "libs/component-library": {
+          "usages": [
+            {
+              "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "result": "satisfied",
+              "versionConstraint": "0.1.0"
+            }
+          ],
+          "version": "0.1.0"
+        }
+      }
+    }
+  },
+  "format": "project-lock-v1"
+}
