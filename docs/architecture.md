@@ -120,7 +120,7 @@ not in anticipation.
 | `.project.json`         | Standard, read              | User / modeling tools | Project identity and declared dependencies (`usage`)                                                                              |
 | `.meta.json`            | Standard, read              | Tools                 | Standard interchange metadata                                                                                                     |
 | `.project-sources.json` | **Specified, not yet read** | User                  | Shared resolution intent: which projects are roots, where each package comes from, and the selected standard-library provider set |
-| `.project-lock.json`    | **Planned**                 | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
+| `.project-lock.json`    | **Specified, not yet read** | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
 | `syspm.toml`            | **Proposed, optional**      | User                  | syspm-specific settings only (for example cache settings). Must never duplicate or override what `.project.json` declares         |
 
 How `.project.json` and `.meta.json` are found, read and validated is
@@ -136,9 +136,10 @@ The sources and lock files use tool-neutral formats, so that another tool can
 read them and reproduce a result. The rules all of them follow (JSON reading,
 values, limits, the exact text written and error reporting) are specified in
 [specs/shared-formats.md](specs/shared-formats.md). The sources file and
-provider-set descriptions are specified in [specs/sources.md](specs/sources.md).
-The lock format, and how resolution produces it, will be specified in
-`docs/specs/` before they are implemented. `syspm.toml` holds nothing another
+provider-set descriptions, and how resolution uses them, are specified in
+[specs/sources.md](specs/sources.md). The lock is specified in
+[specs/lock.md](specs/lock.md), and when a lock is fresh in
+[specs/freshness.md](specs/freshness.md). `syspm.toml` holds nothing another
 tool would need to reproduce a result.
 
 ## Planned package-management architecture

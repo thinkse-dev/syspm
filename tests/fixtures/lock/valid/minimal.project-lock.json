@@ -1,0 +1,16 @@
+{
+  "closures": {
+    ".": {
+      "bindings": [],
+      "overrides": [],
+      "packages": {},
+      "providerSet": null,
+      "trees": {
+        ".": {
+          "usages": []
+        }
+      }
+    }
+  },
+  "format": "project-lock-v1"
+}

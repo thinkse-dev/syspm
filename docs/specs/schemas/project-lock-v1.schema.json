@@ -1,0 +1,547 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "project-lock-v1",
+  "description": "The shape of .project-lock.json (docs/specs/lock.md). The reading rules (no byte order mark, repeated names, numbers, lone surrogates or noncharacters), the NFC and character rules for paths, the URL rules, duplicates by key, array order and the rules across objects are stated in the specification, not here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "closures"
+  ],
+  "properties": {
+    "format": {
+      "const": "project-lock-v1"
+    },
+    "closures": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/path"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/closure"
+      }
+    }
+  },
+  "$defs": {
+    "path": {
+      "description": "A workspace-relative path with / separators. The NFC, segment and character rules are in docs/specs/shared-formats.md.",
+      "type": "string",
+      "minLength": 1,
+      "not": {
+        "pattern": "^(/|[A-Za-z]:)"
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "url": {
+      "description": "No credentials and no file URLs; those rules are in docs/specs/shared-formats.md.",
+      "type": "string",
+      "minLength": 1
+    },
+    "digest": {
+      "description": "An included-tree-v1 content digest (docs/specs/included-tree.md).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "policy",
+        "algorithm",
+        "value"
+      ],
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "algorithm": {
+          "const": "sha256"
+        },
+        "value": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "pathOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "archiveOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "archive"
+      ],
+      "properties": {
+        "archive": {
+          "description": "Exactly one of path and url; sha256 covers the archive file's bytes.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sha256"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "path"
+              ]
+            },
+            {
+              "required": [
+                "url"
+              ]
+            }
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "url": {
+              "$ref": "#/$defs/url"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      }
+    },
+    "resolvedOrigin": {
+      "description": "A resolved origin: a path, a Git commit, or an archive.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/pathOrigin"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "git"
+          ],
+          "properties": {
+            "git": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "subdirectory",
+                "commit"
+              ],
+              "properties": {
+                "url": {
+                  "$ref": "#/$defs/url"
+                },
+                "subdirectory": {
+                  "$ref": "#/$defs/path"
+                },
+                "commit": {
+                  "$ref": "#/$defs/commit"
+                }
+              }
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/archiveOrigin"
+        }
+      ]
+    },
+    "requestedOrigin": {
+      "description": "A requested origin: a path, a Git repository with exactly one of commit, tag or branch, or an archive.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/pathOrigin"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "git"
+          ],
+          "properties": {
+            "git": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "subdirectory"
+              ],
+              "oneOf": [
+                {
+                  "required": [
+                    "commit"
+                  ]
+                },
+                {
+                  "required": [
+                    "tag"
+                  ]
+                },
+                {
+                  "required": [
+                    "branch"
+                  ]
+                }
+              ],
+              "properties": {
+                "url": {
+                  "$ref": "#/$defs/url"
+                },
+                "subdirectory": {
+                  "$ref": "#/$defs/path"
+                },
+                "commit": {
+                  "$ref": "#/$defs/commit"
+                },
+                "tag": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "branch": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/archiveOrigin"
+        }
+      ]
+    },
+    "binding": {
+      "description": "An IRI bound to an origin. kind is required on a path binding and not allowed otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "iri",
+        "origin"
+      ],
+      "properties": {
+        "iri": {
+          "type": "string",
+          "minLength": 1
+        },
+        "origin": {
+          "$ref": "#/$defs/requestedOrigin"
+        },
+        "kind": {
+          "enum": [
+            "live",
+            "captured"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "origin": {
+            "required": [
+              "path"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "kind"
+          ]
+        }
+      }
+    },
+    "closure": {
+      "description": "One root's closure, keyed by its root path in closures (docs/specs/lock.md section 1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trees",
+        "packages",
+        "bindings",
+        "overrides",
+        "providerSet"
+      ],
+      "properties": {
+        "trees": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/path"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/tree"
+          }
+        },
+        "packages": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/package"
+          }
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/binding"
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/override"
+          }
+        },
+        "providerSet": {
+          "$ref": "#/$defs/selection"
+        }
+      }
+    },
+    "override": {
+      "description": "An override. usedBy names a listed root or a package IRI, a rule stated in docs/specs/sources.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "usedBy",
+        "iri",
+        "constraint",
+        "accept",
+        "reason"
+      ],
+      "properties": {
+        "usedBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "iri": {
+          "type": "string",
+          "minLength": 1
+        },
+        "constraint": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+        },
+        "accept": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "selection": {
+      "description": "The selected provider-set description and the SHA-256 of its bytes, or null.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "result"
+      ],
+      "properties": {
+        "resource": {
+          "type": "string"
+        },
+        "versionConstraint": {
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "satisfied",
+            "unconstrained",
+            "unsupported",
+            "overridden"
+          ]
+        }
+      }
+    },
+    "usages": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/usage"
+      }
+    },
+    "tree": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "usages"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "usages": {
+          "$ref": "#/$defs/usages"
+        }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "origin",
+        "source"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "live",
+            "captured"
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/resolvedOrigin"
+        },
+        "source": {
+          "enum": [
+            "binding",
+            "providerSet"
+          ]
+        },
+        "version": {
+          "type": "string"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "usages": {
+          "$ref": "#/$defs/usages"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "live"
+              }
+            }
+          },
+          "then": {
+            "description": "A live package's version and usages are in its tree, and it has no digest; its origin is a path, from a binding.",
+            "properties": {
+              "origin": {
+                "required": [
+                  "path"
+                ]
+              },
+              "source": {
+                "const": "binding"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "version"
+                  ]
+                },
+                {
+                  "required": [
+                    "digest"
+                  ]
+                },
+                {
+                  "required": [
+                    "usages"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "captured"
+              },
+              "source": {
+                "const": "providerSet"
+              }
+            }
+          },
+          "then": {
+            "description": "A provider-set package records no usages.",
+            "required": [
+              "version",
+              "digest"
+            ],
+            "not": {
+              "required": [
+                "usages"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "captured"
+              },
+              "source": {
+                "const": "binding"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "version",
+              "digest",
+              "usages"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
