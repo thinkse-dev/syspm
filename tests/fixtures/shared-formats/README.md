@@ -22,9 +22,9 @@ Notes:
   bytes cannot be written as JSON text, such as invalid UTF-8.
 - **Escapes.** `cases.json` writes every non-ASCII character as a JSON escape.
 - **Limits.** A document is read with the default limits of
-  [shared-formats.md](../../../docs/specs/shared-formats.md) section 3. A
-  document with `limits` is read with those instead: the test values from the
-  same table, `maxJsonBytes` 256 and `maxJsonDepth` 4.
+  [safety.md](../../../docs/specs/safety.md) section 6. A document with
+  `limits` is read with those instead; they are the small test limits of
+  [../safety/cases.json](../safety/cases.json).
 - **Several faults.** Some cases have more than one fault on purpose. The
   expected code follows the order of reading (section 8) for documents, and the
   order of a value's codes (section 6) for paths and URLs.

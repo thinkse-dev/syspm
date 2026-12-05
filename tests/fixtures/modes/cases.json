@@ -1,0 +1,1443 @@
+{
+  "_comment": "Cases for the lock and network modes (docs/specs/modes.md). Each case builds a lock from the base state of the freshness vectors (tests/fixtures/freshness/cases.json) with the 'before' edits, then changes the workspace ('after'), the lock ('lock': absent, raw text, or patched) and the store ('store': empty, or per-IRI edits of a stored object, null to delete it), and runs one operation (resolve, use, check, update) in each of the four modes. 'expected' gives the outcome per mode, written by hand: ok, fail:<code> or usage:<code>, and for ok the effects +lock (lock written), +store (store written) and +net (network used). For ok outcomes, 'warnings' (a list for every mode, or an object keyed by mode), 'preview' (update: fields changed per package) and 'recorded' (the commit or digest value in the resulting lock) must match too. A failure never writes the lock. 'remote' gives the content of each upstream commit; 'localCommits' lists commits a local clone holds. 'roots' selects the roots an operation runs for, all listed roots by default; 'unchanged' lists closures that must stay byte for byte. 'recorded' and 'store' keys are an IRI for root '.', or '<root> <iri>'; preview entries name their root.",
+  "modes": {
+    "default": {
+      "locked": false,
+      "offline": false
+    },
+    "locked": {
+      "locked": true,
+      "offline": false
+    },
+    "offline": {
+      "locked": false,
+      "offline": true
+    },
+    "frozen": {
+      "locked": true,
+      "offline": true
+    }
+  },
+  "remote": {
+    "cc80556a19737542fbd7144be60dce1fd943e0ca": {
+      ".project.json": {
+        "json": {
+          "name": "gauge-library",
+          "version": "0.1.0",
+          "description": "Changed-source fixture: library whose model bytes change while name and version stay the same",
+          "usage": []
+        }
+      },
+      ".meta.json": {
+        "json": {
+          "index": {
+            "GaugeLib": "model/GaugeLib.sysml"
+          },
+          "created": "2026-11-08T12:00:00Z"
+        }
+      },
+      "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n    }\n}\n"
+    },
+    "1edc2e520f81db9ad48260ba54b936d34ab848b4": {
+      ".project.json": {
+        "json": {
+          "name": "gauge-library",
+          "version": "0.1.0",
+          "description": "Changed-source fixture: library whose model bytes change while name and version stay the same",
+          "usage": []
+        }
+      },
+      ".meta.json": {
+        "json": {
+          "index": {
+            "GaugeLib": "model/GaugeLib.sysml"
+          },
+          "created": "2026-11-08T12:00:00Z"
+        }
+      },
+      "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n        attribute unit : Real;\n    }\n}\n"
+    }
+  },
+  "cases": [
+    {
+      "name": "fresh-resolve",
+      "shows": "modes.md section 5: a fresh lock is a no-op for resolve in every mode; nothing is written.",
+      "operation": "resolve",
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      }
+    },
+    {
+      "name": "fresh-use",
+      "shows": "modes.md section 7: a fresh lock with verified objects is used as is, without network, in every mode.",
+      "operation": "use",
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      }
+    },
+    {
+      "name": "fresh-check",
+      "shows": "modes.md section 2: check of a fresh lock with verified objects passes in every mode.",
+      "operation": "check",
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      }
+    },
+    {
+      "name": "missing-resolve",
+      "shows": "modes.md sections 5 and 6: no lock and an empty store. Default resolves, reading the tag and fetching the commit; locked fails first; offline cannot read the tag.",
+      "operation": "resolve",
+      "lock": "absent",
+      "store": "empty",
+      "expected": {
+        "default": "ok +lock +store +net",
+        "locked": "fail:lock-missing",
+        "offline": "fail:network-required",
+        "frozen": "fail:lock-missing"
+      }
+    },
+    {
+      "name": "missing-use",
+      "shows": "modes.md sections 5 and 7: as missing-resolve, then the new objects are used.",
+      "operation": "use",
+      "lock": "absent",
+      "store": "empty",
+      "expected": {
+        "default": "ok +lock +store +net",
+        "locked": "fail:lock-missing",
+        "offline": "fail:network-required",
+        "frozen": "fail:lock-missing"
+      }
+    },
+    {
+      "name": "missing-check",
+      "shows": "modes.md section 2: check never resolves.",
+      "operation": "check",
+      "lock": "absent",
+      "expected": {
+        "default": "fail:lock-missing",
+        "locked": "fail:lock-missing",
+        "offline": "fail:lock-missing",
+        "frozen": "fail:lock-missing"
+      }
+    },
+    {
+      "name": "missing-resolve-local-commit",
+      "shows": "modes.md section 6: a Git binding at a commit that a local clone already holds resolves offline, without network.",
+      "operation": "resolve",
+      "lock": "absent",
+      "store": "empty",
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "commit": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+              }
+            }
+          }
+        ],
+        "localCommits": [
+          "cc80556a19737542fbd7144be60dce1fd943e0ca"
+        ]
+      },
+      "expected": {
+        "default": "ok +lock +store",
+        "locked": "fail:lock-missing",
+        "offline": "ok +lock +store",
+        "frozen": "fail:lock-missing"
+      },
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      }
+    },
+    {
+      "name": "stale-resolve-keeps-recorded",
+      "shows": "modes.md section 5: the root gains a usage while the tag moves and the captured path source is edited. Resolving again keeps the recorded commit and digest, so no network is needed.",
+      "operation": "resolve",
+      "after": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        },
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock",
+        "locked": "fail:lock-stale",
+        "offline": "ok +lock",
+        "frozen": "fail:lock-stale"
+      },
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+        "https://example.invalid/syspm-experiment/units-library.kpar": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+      }
+    },
+    {
+      "name": "stale-use-keeps-recorded",
+      "shows": "modes.md sections 5 and 7: as stale-resolve-keeps-recorded; the stored units-library is used and its edited source is a warning.",
+      "operation": "use",
+      "after": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        },
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock",
+        "locked": "fail:lock-stale",
+        "offline": "ok +lock",
+        "frozen": "fail:lock-stale"
+      },
+      "warnings": [
+        "source-changed https://example.invalid/syspm-experiment/units-library.kpar"
+      ],
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+        "https://example.invalid/syspm-experiment/units-library.kpar": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+      }
+    },
+    {
+      "name": "stale-check",
+      "shows": "modes.md section 2: check reports a stale lock and never resolves.",
+      "operation": "check",
+      "after": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "default": "fail:lock-stale",
+        "locked": "fail:lock-stale",
+        "offline": "fail:lock-stale",
+        "frozen": "fail:lock-stale"
+      }
+    },
+    {
+      "name": "binding-changed-resolve",
+      "shows": "modes.md sections 5 and 6: a changed binding is resolved again. The commit is named, so no tag is read, but its content must be fetched.",
+      "operation": "resolve",
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "commit": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "default": "ok +lock +store +net",
+        "locked": "fail:lock-stale",
+        "offline": "fail:network-required",
+        "frozen": "fail:lock-stale"
+      },
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+      }
+    },
+    {
+      "name": "binding-changed-local-commit",
+      "shows": "modes.md section 6: as binding-changed-resolve with the commit in a local clone: offline succeeds.",
+      "operation": "resolve",
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "commit": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+              }
+            }
+          }
+        ],
+        "localCommits": [
+          "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+        ]
+      },
+      "expected": {
+        "default": "ok +lock +store",
+        "locked": "fail:lock-stale",
+        "offline": "ok +lock +store",
+        "frozen": "fail:lock-stale"
+      },
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+      }
+    },
+    {
+      "name": "stale-resolution-fails",
+      "shows": "modes.md sections 3 and 5: resolving again fails (the root requires component-library 0.1.0). The lock is not written; locked reports staleness first.",
+      "operation": "resolve",
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.1",
+              "description": "Experiment fixture: reusable components typed by units-library",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "default": "fail:version-mismatch",
+        "locked": "fail:lock-stale",
+        "offline": "fail:version-mismatch",
+        "frozen": "fail:lock-stale"
+      }
+    },
+    {
+      "name": "invalid-lock-resolve",
+      "shows": "modes.md section 4: an explicit resolve replaces an invalid lock (here a merge conflict), resolving from scratch: the tag is read again.",
+      "operation": "resolve",
+      "lock": {
+        "text": "<<<<<<< ours\n{\"format\": \"project-lock-v1\"}\n=======\n{\"format\": \"project-lock-v1\"}\n>>>>>>> theirs\n"
+      },
+      "expected": {
+        "default": "ok +lock +net",
+        "locked": "fail:lock-invalid",
+        "offline": "fail:network-required",
+        "frozen": "fail:lock-invalid"
+      },
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      }
+    },
+    {
+      "name": "invalid-lock-use",
+      "shows": "modes.md section 4: any other operation fails on an invalid lock and leaves it untouched.",
+      "operation": "use",
+      "lock": {
+        "text": "<<<<<<< ours\n{\"format\": \"project-lock-v1\"}\n=======\n{\"format\": \"project-lock-v1\"}\n>>>>>>> theirs\n"
+      },
+      "expected": {
+        "default": "fail:lock-invalid",
+        "locked": "fail:lock-invalid",
+        "offline": "fail:lock-invalid",
+        "frozen": "fail:lock-invalid"
+      }
+    },
+    {
+      "name": "invalid-lock-check",
+      "shows": "modes.md sections 2 and 4",
+      "operation": "check",
+      "lock": {
+        "text": "<<<<<<< ours\n{\"format\": \"project-lock-v1\"}\n=======\n{\"format\": \"project-lock-v1\"}\n>>>>>>> theirs\n"
+      },
+      "expected": {
+        "default": "fail:lock-invalid",
+        "locked": "fail:lock-invalid",
+        "offline": "fail:lock-invalid",
+        "frozen": "fail:lock-invalid"
+      }
+    },
+    {
+      "name": "unsupported-lock-resolve",
+      "shows": "modes.md section 4: a lock in a format this tool does not know is never replaced, even by an explicit resolve.",
+      "operation": "resolve",
+      "lock": {
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "format"
+            ],
+            "value": "project-lock-v2"
+          }
+        ]
+      },
+      "expected": {
+        "default": "fail:lock-unsupported",
+        "locked": "fail:lock-unsupported",
+        "offline": "fail:lock-unsupported",
+        "frozen": "fail:lock-unsupported"
+      }
+    },
+    {
+      "name": "unsupported-lock-update",
+      "shows": "modes.md sections 4 and 8: update in locked mode is a usage error before the lock is read; otherwise the unsupported lock stops it.",
+      "operation": "update",
+      "lock": {
+        "patch": [
+          {
+            "op": "set",
+            "path": [
+              "format"
+            ],
+            "value": "project-lock-v2"
+          }
+        ]
+      },
+      "expected": {
+        "default": "fail:lock-unsupported",
+        "locked": "usage:update-in-locked-mode",
+        "offline": "fail:lock-unsupported",
+        "frozen": "usage:update-in-locked-mode"
+      }
+    },
+    {
+      "name": "freshness-error-use",
+      "shows": "modes.md sections 3 and 5: a live package's directory is gone. Freshness is an error in every mode.",
+      "operation": "use",
+      "after": {
+        "tree": {
+          "libs/component-library/.project.json": null,
+          "libs/component-library/.meta.json": null,
+          "libs/component-library/model/ComponentLib.sysml": null
+        }
+      },
+      "expected": {
+        "default": "fail:live-package-missing",
+        "locked": "fail:live-package-missing",
+        "offline": "fail:live-package-missing",
+        "frozen": "fail:live-package-missing"
+      }
+    },
+    {
+      "name": "object-corrupted-use",
+      "shows": "modes.md section 7: a stored object whose content changed is an integrity failure in every mode, and nothing is rewritten.",
+      "operation": "use",
+      "store": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+          "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n        attribute unit : Real;\n    }\n}\n"
+        }
+      },
+      "expected": {
+        "default": "fail:object-content-changed",
+        "locked": "fail:object-content-changed",
+        "offline": "fail:object-content-changed",
+        "frozen": "fail:object-content-changed"
+      }
+    },
+    {
+      "name": "object-corrupted-check",
+      "shows": "modes.md sections 2 and 7",
+      "operation": "check",
+      "store": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+          "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n        attribute unit : Real;\n    }\n}\n"
+        }
+      },
+      "expected": {
+        "default": "fail:object-content-changed",
+        "locked": "fail:object-content-changed",
+        "offline": "fail:object-content-changed",
+        "frozen": "fail:object-content-changed"
+      }
+    },
+    {
+      "name": "object-corrupted-resolve",
+      "shows": "modes.md section 2: resolve does not read stored objects, so a fresh lock is still a no-op.",
+      "operation": "resolve",
+      "store": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+          "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n        attribute unit : Real;\n    }\n}\n"
+        }
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      }
+    },
+    {
+      "name": "object-missing-path-use",
+      "shows": "modes.md section 7: a missing object is captured again from a path source that still gives the recorded digest, in every mode. Locked never writes the lock, but may write the store, with a store-written warning.",
+      "operation": "use",
+      "store": {
+        "https://example.invalid/syspm-experiment/units-library.kpar": null
+      },
+      "expected": {
+        "default": "ok +store",
+        "locked": "ok +store",
+        "offline": "ok +store",
+        "frozen": "ok +store"
+      },
+      "warnings": {
+        "locked": [
+          "store-written https://example.invalid/syspm-experiment/units-library.kpar"
+        ],
+        "frozen": [
+          "store-written https://example.invalid/syspm-experiment/units-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "object-missing-path-check",
+      "shows": "modes.md sections 2 and 7: check reports the missing object and does not capture it.",
+      "operation": "check",
+      "store": {
+        "https://example.invalid/syspm-experiment/units-library.kpar": null
+      },
+      "expected": {
+        "default": "fail:object-missing",
+        "locked": "fail:object-missing",
+        "offline": "fail:object-missing",
+        "frozen": "fail:object-missing"
+      }
+    },
+    {
+      "name": "object-missing-source-changed-use",
+      "shows": "modes.md section 7: the object is missing and its source no longer gives the recorded digest: it is never captured again silently.",
+      "operation": "use",
+      "store": {
+        "https://example.invalid/syspm-experiment/units-library.kpar": null
+      },
+      "after": {
+        "tree": {
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        }
+      },
+      "expected": {
+        "default": "fail:object-missing",
+        "locked": "fail:object-missing",
+        "offline": "fail:object-missing",
+        "frozen": "fail:object-missing"
+      }
+    },
+    {
+      "name": "object-missing-git-use",
+      "shows": "modes.md sections 6 and 7: a missing Git object is fetched at the recorded commit, which needs the network.",
+      "operation": "use",
+      "store": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": null
+      },
+      "expected": {
+        "default": "ok +store +net",
+        "locked": "ok +store +net",
+        "offline": "fail:network-required",
+        "frozen": "fail:network-required"
+      },
+      "warnings": {
+        "locked": [
+          "store-written https://example.invalid/syspm-experiment/gauge-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "object-missing-git-local-use",
+      "shows": "modes.md section 6: as object-missing-git-use, with the commit in a local clone.",
+      "operation": "use",
+      "store": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": null
+      },
+      "after": {
+        "localCommits": [
+          "cc80556a19737542fbd7144be60dce1fd943e0ca"
+        ]
+      },
+      "expected": {
+        "default": "ok +store",
+        "locked": "ok +store",
+        "offline": "ok +store",
+        "frozen": "ok +store"
+      },
+      "warnings": {
+        "locked": [
+          "store-written https://example.invalid/syspm-experiment/gauge-library.kpar"
+        ],
+        "frozen": [
+          "store-written https://example.invalid/syspm-experiment/gauge-library.kpar"
+        ]
+      }
+    },
+    {
+      "name": "moved-tag-use",
+      "shows": "modes.md sections 5 and 7: the tag moves; the lock is still fresh and its commit is used, without network, in every mode.",
+      "operation": "use",
+      "after": {
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      },
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      }
+    },
+    {
+      "name": "source-edited-use",
+      "shows": "modes.md section 7: the captured path source is edited. The stored copy is used and a refresh is offered as a warning.",
+      "operation": "use",
+      "after": {
+        "tree": {
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        }
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      },
+      "warnings": [
+        "source-changed https://example.invalid/syspm-experiment/units-library.kpar"
+      ]
+    },
+    {
+      "name": "source-missing-use",
+      "shows": "modes.md section 7: the captured path source is deleted. The stored copy is used, with a warning.",
+      "operation": "use",
+      "after": {
+        "tree": {
+          "vendor/units-library/.project.json": null,
+          "vendor/units-library/.meta.json": null,
+          "vendor/units-library/model/UnitsLib.sysml": null
+        }
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      },
+      "warnings": [
+        "source-missing https://example.invalid/syspm-experiment/units-library.kpar"
+      ]
+    },
+    {
+      "name": "source-edited-check",
+      "shows": "modes.md sections 2 and 7: the warning does not fail check.",
+      "operation": "check",
+      "after": {
+        "tree": {
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        }
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      },
+      "warnings": [
+        "source-changed https://example.invalid/syspm-experiment/units-library.kpar"
+      ]
+    },
+    {
+      "name": "local-substitution-use",
+      "shows": "modes.md section 9: a local substitution is allowed in every mode, frozen included.",
+      "operation": "use",
+      "after": {
+        "local": {
+          "substitutions": [
+            {
+              "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+              "path": "/home/someone/work/units-library"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      }
+    },
+    {
+      "name": "update-all-moved-tag",
+      "shows": "modes.md section 8: update re-reads the moved tag and accepts the new content, with a preview. Not allowed in locked mode; offline cannot read the tag.",
+      "operation": "update",
+      "after": {
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock +store +net",
+        "locked": "usage:update-in-locked-mode",
+        "offline": "fail:network-required",
+        "frozen": "usage:update-in-locked-mode"
+      },
+      "preview": [
+        {
+          "root": ".",
+          "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+          "changed": [
+            "digest",
+            "origin"
+          ]
+        }
+      ],
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+      }
+    },
+    {
+      "name": "update-units-refresh",
+      "shows": "modes.md section 8: a targeted refresh of the edited captured path source. The moved tag is not touched, and no network is needed.",
+      "operation": "update",
+      "targets": [
+        "https://example.invalid/syspm-experiment/units-library.kpar"
+      ],
+      "after": {
+        "tree": {
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        },
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock +store",
+        "locked": "usage:update-in-locked-mode",
+        "offline": "ok +lock +store",
+        "frozen": "usage:update-in-locked-mode"
+      },
+      "preview": [
+        {
+          "root": ".",
+          "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+          "changed": [
+            "digest"
+          ]
+        }
+      ],
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      }
+    },
+    {
+      "name": "update-nothing-changed",
+      "shows": "modes.md section 8: update finds nothing new: the tag is read, but the lock is not rewritten.",
+      "operation": "update",
+      "targets": [
+        "https://example.invalid/syspm-experiment/gauge-library.kpar"
+      ],
+      "expected": {
+        "default": "ok +net",
+        "locked": "usage:update-in-locked-mode",
+        "offline": "fail:network-required",
+        "frozen": "usage:update-in-locked-mode"
+      },
+      "preview": [],
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      }
+    },
+    {
+      "name": "unselected-stale-resolve",
+      "operation": "resolve",
+      "roots": [
+        "."
+      ],
+      "shows": "modes.md section 5: only root apps/test-rig changed and root . is selected: the lock is fresh for the selection, nothing is written, and the stale closure is a warning in every mode.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        }
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      },
+      "warnings": {
+        "default": [
+          "closure-stale apps/test-rig"
+        ],
+        "locked": [
+          "closure-stale apps/test-rig"
+        ],
+        "offline": [
+          "closure-stale apps/test-rig"
+        ],
+        "frozen": [
+          "closure-stale apps/test-rig"
+        ]
+      },
+      "unchanged": [
+        ".",
+        "apps/test-rig"
+      ]
+    },
+    {
+      "name": "selected-stale-resolve",
+      "operation": "resolve",
+      "roots": [
+        "apps/test-rig"
+      ],
+      "shows": "modes.md sections 2 and 5: the selected root's closure is stale and is resolved again alone; root . stays byte for byte.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        }
+      },
+      "expected": {
+        "default": "ok +lock",
+        "locked": "fail:lock-stale",
+        "offline": "ok +lock",
+        "frozen": "fail:lock-stale"
+      },
+      "unchanged": [
+        "."
+      ]
+    },
+    {
+      "name": "unrecorded-override-resolve",
+      "operation": "resolve",
+      "roots": [
+        "."
+      ],
+      "shows": "modes.md section 5: an override that applies in no closure makes every selection stale; resolving reports it as unused.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "overrides": [
+          {
+            "usedBy": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.1.0",
+            "accept": "0.1.1",
+            "reason": "Not needed"
+          }
+        ]
+      },
+      "expected": {
+        "default": "fail:unused-override",
+        "locked": "fail:lock-stale",
+        "offline": "fail:unused-override",
+        "frozen": "fail:lock-stale"
+      }
+    },
+    {
+      "name": "update-shared-binding",
+      "operation": "update",
+      "roots": [
+        "apps/test-rig"
+      ],
+      "targets": [
+        "https://example.invalid/syspm-experiment/gauge-library.kpar"
+      ],
+      "shows": "modes.md section 8: updating a workspace binding updates it in every closure that records it, selected or not, so one binding never gives two packages.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ]
+      },
+      "after": {
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock +store +net",
+        "locked": "usage:update-in-locked-mode",
+        "offline": "fail:network-required",
+        "frozen": "usage:update-in-locked-mode"
+      },
+      "preview": [
+        {
+          "root": ".",
+          "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+          "changed": [
+            "digest",
+            "origin"
+          ]
+        },
+        {
+          "root": "apps/test-rig",
+          "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+          "changed": [
+            "digest",
+            "origin"
+          ]
+        }
+      ],
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "1edc2e520f81db9ad48260ba54b936d34ab848b4",
+        "apps/test-rig https://example.invalid/syspm-experiment/gauge-library.kpar": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+      }
+    },
+    {
+      "name": "update-held-root",
+      "operation": "update",
+      "roots": [
+        "apps/test-rig"
+      ],
+      "targets": [
+        "https://example.invalid/syspm-experiment/gauge-library.kpar"
+      ],
+      "shows": "modes.md section 8: apps/test-rig holds gauge-library with a root binding to the recorded commit. Updating the workspace binding moves root . only.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "commit": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+              }
+            }
+          }
+        ]
+      },
+      "after": {
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock +store +net",
+        "locked": "usage:update-in-locked-mode",
+        "offline": "fail:network-required",
+        "frozen": "usage:update-in-locked-mode"
+      },
+      "preview": [
+        {
+          "root": ".",
+          "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+          "changed": [
+            "digest",
+            "origin"
+          ]
+        }
+      ],
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "1edc2e520f81db9ad48260ba54b936d34ab848b4",
+        "apps/test-rig https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      },
+      "unchanged": [
+        "apps/test-rig"
+      ]
+    },
+    {
+      "name": "new-root-gets-recorded",
+      "operation": "resolve",
+      "shows": "modes.md section 5: a root resolved for the first time takes the package another closure records under the same binding. The moved tag is not read, so no network is used, and the closures agree.",
+      "after": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock",
+        "locked": "fail:lock-stale",
+        "offline": "ok +lock",
+        "frozen": "fail:lock-stale"
+      },
+      "recorded": {
+        "https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+        "apps/test-rig https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      },
+      "unchanged": [
+        "."
+      ]
+    },
+    {
+      "name": "new-root-selected-alone",
+      "operation": "resolve",
+      "shows": "modes.md section 5: as new-root-gets-recorded, with only the new root selected. It still takes the commit recorded in root .'s closure, which is not selected and stays byte for byte.",
+      "after": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "network": {
+          "tags": {
+            "v0.1.0": "1edc2e520f81db9ad48260ba54b936d34ab848b4"
+          }
+        }
+      },
+      "expected": {
+        "default": "ok +lock",
+        "locked": "fail:lock-stale",
+        "offline": "ok +lock",
+        "frozen": "fail:lock-stale"
+      },
+      "recorded": {
+        "apps/test-rig https://example.invalid/syspm-experiment/gauge-library.kpar": "cc80556a19737542fbd7144be60dce1fd943e0ca"
+      },
+      "unchanged": [
+        "."
+      ],
+      "roots": [
+        "apps/test-rig"
+      ]
+    },
+    {
+      "name": "use-unselected-object-missing",
+      "operation": "use",
+      "roots": [
+        "."
+      ],
+      "shows": "modes.md sections 2 and 7: use obtains and verifies only the selected closures' packages. apps/test-rig's own units-library object is missing, but root . does not use it.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/units-copy/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": []
+            }
+          },
+          "vendor/units-copy/.meta.json": {
+            "json": {
+              "index": {
+                "UnitsLib": "model/UnitsLib.sysml"
+              },
+              "created": "2026-11-07T12:00:00Z"
+            }
+          },
+          "vendor/units-copy/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute kilograms : Real;\n    }\n}\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          }
+        ]
+      },
+      "store": {
+        "apps/test-rig https://example.invalid/syspm-experiment/units-library.kpar": null
+      },
+      "expected": {
+        "default": "ok",
+        "locked": "ok",
+        "offline": "ok",
+        "frozen": "ok"
+      }
+    },
+    {
+      "name": "use-selected-object-missing",
+      "operation": "use",
+      "roots": [
+        "apps/test-rig"
+      ],
+      "shows": "modes.md section 7: as above with apps/test-rig selected: its object is captured again from the unchanged source, with store-written in locked mode.",
+      "before": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/units-copy/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": []
+            }
+          },
+          "vendor/units-copy/.meta.json": {
+            "json": {
+              "index": {
+                "UnitsLib": "model/UnitsLib.sysml"
+              },
+              "created": "2026-11-07T12:00:00Z"
+            }
+          },
+          "vendor/units-copy/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute kilograms : Real;\n    }\n}\n"
+        },
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          }
+        ]
+      },
+      "store": {
+        "apps/test-rig https://example.invalid/syspm-experiment/units-library.kpar": null
+      },
+      "expected": {
+        "default": "ok +store",
+        "locked": "ok +store",
+        "offline": "ok +store",
+        "frozen": "ok +store"
+      },
+      "warnings": {
+        "locked": [
+          "store-written https://example.invalid/syspm-experiment/units-library.kpar"
+        ],
+        "frozen": [
+          "store-written https://example.invalid/syspm-experiment/units-library.kpar"
+        ]
+      }
+    }
+  ]
+}

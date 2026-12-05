@@ -1,5 +1,5 @@
 {
-  "_comment": "Vectors for the rules common to project-sources-v1, project-lock-v1 and provider-set-v1 (docs/specs/shared-formats.md): known format identifiers, the fixed text a writer produces, documents that must be read or rejected, and paths, URLs, commits and SHA-256 values. Every expected value is written by hand. A document is text, or {hex} for exact bytes. A document is read with the default limits of docs/specs/shared-formats.md section 3 unless it has 'limits'.",
+  "_comment": "Vectors for the rules common to project-sources-v1, project-lock-v1 and provider-set-v1 (docs/specs/shared-formats.md): known format identifiers, the fixed text a writer produces, documents that must be read or rejected, and paths, URLs, commits and SHA-256 values. Every expected value is written by hand. A document is text, or {hex} for exact bytes. A document is read with the default limits of docs/specs/safety.md section 6 unless it has 'limits'.",
   "known_formats": [
     "project-sources-v1",
     "project-lock-v1",
