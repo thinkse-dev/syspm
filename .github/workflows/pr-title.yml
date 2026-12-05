@@ -3,12 +3,12 @@ name: PR title
 # PRs are squash-merged, so the title becomes the commit message on main and
 # must be a Conventional Commit. Types must stay in sync with cog.toml.
 #
-# pull_request_target is used so this also works for PRs from forks. This is
-# safe because the workflow never checks out or runs PR code: the action only
-# reads the title through the API.
+# The action only reads the title through the API, so the read-only token of
+# pull_request is enough, also for PRs from forks. GitHub restricts
+# pull_request_target on public repositories by default.
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, edited, reopened, synchronize]
 
