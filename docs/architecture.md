@@ -134,13 +134,16 @@ shared resolution files are not part of that content.
 
 The sources and lock files use tool-neutral formats, so that another tool can
 read them and reproduce a result. The rules all of them follow (JSON reading,
-values, limits, the exact text written and error reporting) are specified in
+values, the exact text written and error reporting) are specified in
 [specs/shared-formats.md](specs/shared-formats.md). The sources file and
 provider-set descriptions, and how resolution uses them, are specified in
 [specs/sources.md](specs/sources.md). The lock is specified in
 [specs/lock.md](specs/lock.md), and when a lock is fresh in
-[specs/freshness.md](specs/freshness.md). `syspm.toml` holds nothing another
-tool would need to reproduce a result.
+[specs/freshness.md](specs/freshness.md). What each lock and network mode does
+is specified in [specs/modes.md](specs/modes.md), and the safety rules for
+execution, managed paths, links, resource limits, URLs and output in
+[specs/safety.md](specs/safety.md). `syspm.toml` holds nothing another tool
+would need to reproduce a result.
 
 ## Planned package-management architecture
 

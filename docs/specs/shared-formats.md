@@ -39,16 +39,6 @@ These formats are tool-neutral, as [package-identity.md](package-identity.md) se
 - **No JSON numbers anywhere.** Values are strings, booleans, arrays, objects, or `null` where a schema allows it. `NaN` and `Infinity` are not JSON.
 - **No comments.** Where a reason matters, as for an override, the schema has a `reason` property.
 - **Any layout is read.** Reading accepts any JSON whitespace and layout, including CRLF line endings, and any order of properties and array elements.
-- **Limits.** A document larger than `maxJsonBytes`, or nested deeper than `maxJsonDepth`, is refused with `resource-limit:<name>`. Limits never change what a document means; they only turn acceptance into refusal.
-
-  | Limit          | Applies to                                    | Default | Value in the test vectors |
-  | -------------- | --------------------------------------------- | ------- | ------------------------- |
-  | `maxJsonBytes` | Bytes in one document                         | 16 MiB  | 256                       |
-  | `maxJsonDepth` | Nesting of objects and arrays in one document | 64      | 4                         |
-
-  - The size is checked before the document is parsed.
-  - Depth counts each object or array as one level, so a document that is one flat object has depth 1. Brackets inside strings do not count.
-  - The defaults are provisional. Only user or machine configuration can change them, and they will be tuned from measurements.
 
 ## 4. Versioning
 
@@ -73,8 +63,8 @@ Property names use camelCase, as `.project.json` does (`versionConstraint`).
 | Repository or archive URL | No user information of any kind: no token, password or login, in any scheme, even an empty one. It is looked for wherever a login can appear: in an authority, the text after `//` up to the first `/`, `?` or `#`, with or without a scheme before it (`ssh://@host/path`, `//user@host/path`); in the scp-like form, an `@` before the first `:` with no `/` before it (`user@host:path`); and in that same form after a scheme without `//` (`ssh:user@host:path`). An `@` anywhere else, as in a path or a query, is not user information. A URL whose scheme is `file`, in any letter case and with or without `//`, is a machine path and is rejected. | `credentials-in-url`, `local-url`                                                                                                                                     |
 
 - **One code per value.** A value with several faults is reported once, with the first of its row's codes in the order listed above: for a path, `empty-path`, `absolute-path`, `invalid-segment`, `backslash`, `control-character`, `unassigned-code-point`, `not-nfc`; for a URL, `credentials-in-url` before `local-url`.
-- **Never in any of these files:** timestamps, host names, user names (including an SSH login), absolute paths, or a tool's name or version. A URL names where content is; the login and transport come from user or machine configuration.
-- **Not decided here:** which URL schemes are accepted. That is checked when content is acquired, not by the formats; apart from `file`, a format check does not look at the scheme.
+- **Never in any of these files:** timestamps, host names, user names (including an SSH login), absolute paths, or a tool's name or version. A URL names where content is; the login and transport come from user or machine configuration ([safety.md](safety.md) section 7).
+- **Not decided here:** which URL schemes are accepted. That is checked when content is acquired ([safety.md](safety.md) section 7), not by the formats; apart from `file`, a format check does not look at the scheme.
 - **Shared paths are not normalized on reading.** Member names reported by a file system are normalized to NFC; a shared path is text that a person or tool wrote, so it must already be NFC.
 - **A shared path cannot leave the workspace.** A library checked out beside the workspace, in another repository, needs a machine-local substitution or a Git binding.
 
@@ -108,7 +98,7 @@ The same resolution therefore gives a byte-identical lock from any conforming to
   2. the format's schema, including the value rules of section 6;
   3. the format's own consistency rules.
 - **Order of reading.** Reading reports one error, from the first of these steps that finds one:
-  1. the size, `maxJsonBytes` (section 3), before anything else is read;
+  1. the size, `maxJsonBytes` ([safety.md](safety.md) section 6), before anything else is read;
   2. a byte order mark;
   3. UTF-8, over the whole document, so a later invalid byte is reported before an earlier JSON fault;
   4. the JSON text: its syntax, repeated names, numbers, lone surrogates, noncharacters and `maxJsonDepth`. The fault that starts first in the text is reported. A number starts at its first character, so a value beginning with `-` or a digit is `number-not-allowed` even when it is not a valid number (`-x`, `01`). A repeated name is a fault where the repeated name is, before its value is read. A lone surrogate is a fault at its `\u` escape, and a noncharacter at the character. Excess depth is a fault at the bracket that opens the level over the limit;

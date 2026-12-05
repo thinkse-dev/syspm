@@ -130,8 +130,8 @@ Resolution reads the sources file, the selected descriptions, and the projects t
 **Errors and their order.** Resolution stops at the first failing step, in this order:
 
 1. the sources file: `unreadable-sources` when it is missing, is not a regular file or cannot be read, and `invalid-sources` when it does not follow `project-sources-v1`;
-2. the provider-set descriptions (step 1 above): the workspace selection first, then root selections in the order of their roots;
-3. their entries, in the same order of descriptions and each description's array order (step 2);
+2. the provider-set descriptions (step 1 above): the workspace selection first, then root selections in the order of their roots. A selection whose path passes through a symbolic link is `path-through-link`;
+3. their entries, in the same order of descriptions and each description's array order (step 2). An entry whose path origin passes through a symbolic link is `path-through-link`;
 4. ambiguity (step 3), roots in UTF-8 byte order;
 5. the walk from each selected root, roots in UTF-8 byte order, which obtains each package:
    - `invalid-root-manifest`: a root has no `.project.json`, or one that cannot be read or is not valid;
@@ -139,7 +139,9 @@ Resolution reads the sources file, the selected descriptions, and the projects t
    - `unknown-revision`: a Git tag or branch the repository does not have;
    - `live-package-missing`: a live binding's directory holds no project;
    - `invalid-package-manifest`: a bound package's `.project.json` cannot be read or is not valid;
-   - `unavailable-origin`: content the resolver cannot obtain, for example an archive origin (not read yet), a repository it cannot reach, or a captured path that holds no project;
+   - `unavailable-origin`: content the resolver cannot obtain, for example an archive origin (not read yet), a repository it cannot reach, or a captured path that holds no project. An offline run that needs the network fails with `network-required` instead ([modes.md](modes.md) section 6);
+   - `path-through-link`: a root, or the path of a live or captured binding, passes through a symbolic link;
+   - `resource-limit:maxPackages`: the root's closure would record more than `maxPackages` packages;
 6. results: `version-mismatch`, an exact constraint the bound version does not meet, with no override;
 7. cycles: `package-cycle`, among packages outside the provider set;
 8. unused inputs:
@@ -151,6 +153,12 @@ The step decides the code. Each step runs for every selected root before the nex
 - **A selected description is checked once**, however many roots select it.
 - **An override for a root that is not selected** can fail a resolution of other roots with `unused-override`, when that root's kept closure does not yet record it. Resolving that root too is the remedy.
 - **A full resolution from the same inputs** gives the same lock bytes as before.
+
+**Links and limits** ([safety.md](safety.md) sections 4 and 6):
+
+- **A path is checked when it is first resolved,** in the step that resolves it. A missing segment ends the check, and the path is then reported as missing by that step's own code.
+- **A `.project.json` over `maxJsonBytes` or `maxJsonDepth`** fails with the code of the step that reads it: `provider-set-content-invalid`, `invalid-root-manifest` or `invalid-package-manifest`. The limit is its cause, as it is for a sources file in `invalid-sources` and a description in `invalid-provider-set`.
+- **`maxPackages` counts the packages of one closure,** of every kind, provided packages included. A root's result therefore does not depend on which other roots are selected.
 
 ## 7. Test vectors
 

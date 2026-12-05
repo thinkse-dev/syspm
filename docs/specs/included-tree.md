@@ -272,7 +272,7 @@ an error into acceptance.
 
 Resource-safety limits (entry counts, sizes, compression ratio, overlapping
 data, ZIP64, multi-disk archives) are not part of identity and are specified
-with safe extraction.
+in [safety.md](safety.md) section 6.
 
 ## 5. Content digest: format `included-tree-v1`
 

@@ -1,0 +1,784 @@
+{
+  "_comment": "Cases for the safety and managed-state boundaries (docs/specs/safety.md). Every expected decision is written by hand. 'testLimits' are small limits used by the cases; 'defaultLimits' are the provisional defaults. 'zip' cases are crafted archives in archives/<name>.zip; each case's 'entries' and 'fault' describe how its bytes were made (an entry is text, or 'zeros': n bytes, stored or deflated; a fault alters the finished bytes). 'links' cases build a real workspace and an outside directory, with symbolic links as given; nothing outside may change. 'git' builds a hostile local repository with real Git, replacing {markers} with a directory for marker files: the safe read and fetch must create no marker; the unsafe checkout and fetch are controls that must create at least the listed markers, showing the threats are real with the Git in use.",
+  "testLimits": {
+    "maxEntries": 3,
+    "maxFileBytes": 4096,
+    "maxTotalBytes": 6000,
+    "maxRatio": 100,
+    "ratioFloorBytes": 1024,
+    "maxPathBytes": 32,
+    "maxDepth": 4,
+    "maxJsonBytes": 256,
+    "maxJsonDepth": 4
+  },
+  "defaultLimits": {
+    "maxEntries": 100000,
+    "maxFileBytes": 1073741824,
+    "maxTotalBytes": 4294967296,
+    "maxRatio": 1000,
+    "ratioFloorBytes": 1048576,
+    "maxPathBytes": 1024,
+    "maxDepth": 64,
+    "maxJsonBytes": 16777216,
+    "maxJsonDepth": 64,
+    "maxPackages": 10000
+  },
+  "zip": [
+    {
+      "name": "ok-small",
+      "shows": "Within every test limit.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "expected": "ok"
+    },
+    {
+      "name": "with-comment",
+      "shows": "An archive comment is ignored.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "fault": {
+        "comment": "built by hand"
+      },
+      "expected": "ok"
+    },
+    {
+      "name": "bomb-ratio",
+      "shows": "3000 zero bytes deflate to a few bytes: over the ratio limit, above the floor.",
+      "entries": [
+        {
+          "name": "z.bin",
+          "zeros": 3000,
+          "method": 8
+        }
+      ],
+      "expected": "resource-limit:maxRatio"
+    },
+    {
+      "name": "large-file",
+      "shows": "One stored file of 5000 bytes: over the per-file limit.",
+      "entries": [
+        {
+          "name": "big.bin",
+          "zeros": 5000,
+          "method": 0
+        }
+      ],
+      "expected": "resource-limit:maxFileBytes"
+    },
+    {
+      "name": "total-bytes",
+      "shows": "Two stored files of 3500 bytes: the second goes over the total limit.",
+      "entries": [
+        {
+          "name": "a.bin",
+          "zeros": 3500,
+          "method": 0
+        },
+        {
+          "name": "b.bin",
+          "zeros": 3500,
+          "method": 0
+        }
+      ],
+      "expected": "resource-limit:maxTotalBytes"
+    },
+    {
+      "name": "too-many-entries",
+      "shows": "Four entries against a limit of three, counted from the central directory before any data is read.",
+      "entries": [
+        {
+          "name": "a.txt",
+          "text": "a"
+        },
+        {
+          "name": "b.txt",
+          "text": "b"
+        },
+        {
+          "name": "c.txt",
+          "text": "c"
+        },
+        {
+          "name": "d.txt",
+          "text": "d"
+        }
+      ],
+      "expected": "resource-limit:maxEntries"
+    },
+    {
+      "name": "lying-size",
+      "shows": "The headers declare 10 bytes, but the data inflates to 5000: sizes are counted from the bytes actually produced.",
+      "entries": [
+        {
+          "name": "z.bin",
+          "zeros": 5000,
+          "method": 8
+        }
+      ],
+      "fault": {
+        "declaredSize": {
+          "index": 0,
+          "usize": 10
+        }
+      },
+      "expected": "resource-limit:maxFileBytes"
+    },
+    {
+      "name": "long-path",
+      "shows": "A 42-byte path against a limit of 32.",
+      "entries": [
+        {
+          "name": "abcdefghijklmnopqrstuvwxyz0123456789.sysml",
+          "text": "x"
+        }
+      ],
+      "expected": "resource-limit:maxPathBytes"
+    },
+    {
+      "name": "long-path-utf8",
+      "shows": "17 characters, 34 UTF-8 bytes: the limit counts bytes.",
+      "entries": [
+        {
+          "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+          "text": "x",
+          "utf8_flag": true
+        }
+      ],
+      "expected": "resource-limit:maxPathBytes"
+    },
+    {
+      "name": "deep-path",
+      "shows": "Five segments against a limit of four.",
+      "entries": [
+        {
+          "name": "a/b/c/d/e.sysml",
+          "text": "x"
+        }
+      ],
+      "expected": "resource-limit:maxDepth"
+    },
+    {
+      "name": "overlapping-entries",
+      "shows": "Two central directory records point at the same local entry.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "fault": {
+        "overlap": true
+      },
+      "expected": "overlapping-entries"
+    },
+    {
+      "name": "entry-out-of-range",
+      "shows": "A central directory record points past the start of the central directory.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "fault": {
+        "offsetBeyond": 1
+      },
+      "expected": "entry-out-of-range"
+    },
+    {
+      "name": "data-before-first-entry",
+      "shows": "16 bytes before the first entry, as in a self-extracting archive.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "fault": {
+        "insert": {
+          "at": 0,
+          "hex": "00112233445566778899aabbccddeeff"
+        }
+      },
+      "expected": "data-outside-entries"
+    },
+    {
+      "name": "gap-between-entries",
+      "shows": "8 bytes between two entries that no record accounts for.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "fault": {
+        "insert": {
+          "at": "end0",
+          "hex": "deadbeefdeadbeef"
+        }
+      },
+      "expected": "data-outside-entries"
+    },
+    {
+      "name": "multi-disk",
+      "shows": "The end record names disk 1.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "fault": {
+        "disk": 1
+      },
+      "expected": "multi-disk-archive"
+    },
+    {
+      "name": "zip64-without-record",
+      "shows": "The end record's counts are 0xFFFF, which means ZIP64, but there is no ZIP64 end record.",
+      "entries": [
+        {
+          "name": ".project.json",
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        {
+          "name": "model/A.sysml",
+          "text": "package A;\n"
+        }
+      ],
+      "fault": {
+        "eocdCount": 65535
+      },
+      "expected": "invalid-zip64"
+    }
+  ],
+  "paths": [
+    {
+      "path": "a/b/c/d.sysml",
+      "expected": "ok"
+    },
+    {
+      "path": "a/b/c/d/e.sysml",
+      "expected": "resource-limit:maxDepth"
+    },
+    {
+      "path": "abcdefghijklmnopqrstuvwxyz01.txt",
+      "expected": "ok"
+    },
+    {
+      "path": "abcdefghijklmnopqrstuvwxyz012.txt",
+      "expected": "resource-limit:maxPathBytes"
+    },
+    {
+      "path": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+      "expected": "ok"
+    },
+    {
+      "path": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+      "expected": "resource-limit:maxPathBytes"
+    }
+  ],
+  "json": [
+    {
+      "name": "depth-4",
+      "text": "{\"a\": {\"b\": {\"c\": {}}}}",
+      "expected": "ok"
+    },
+    {
+      "name": "depth-5-object",
+      "text": "{\"a\": {\"b\": {\"c\": {\"d\": {}}}}}",
+      "expected": "resource-limit:maxJsonDepth"
+    },
+    {
+      "name": "depth-5-array",
+      "text": "[[[[[]]]]]",
+      "expected": "resource-limit:maxJsonDepth"
+    },
+    {
+      "name": "depth-in-string",
+      "text": "{\"a\": \"[[[[[[[[[[{{{{{{\"}",
+      "expected": "ok"
+    },
+    {
+      "name": "bytes-256",
+      "text": "{\"a\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+      "expected": "ok"
+    },
+    {
+      "name": "bytes-257",
+      "text": "{\"a\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+      "expected": "resource-limit:maxJsonBytes"
+    }
+  ],
+  "urls": [
+    {
+      "url": "https://example.invalid/upstream.git",
+      "use": "git",
+      "expected": "ok"
+    },
+    {
+      "url": "HTTPS://Example.invalid/upstream.git",
+      "use": "git",
+      "expected": "ok"
+    },
+    {
+      "url": "ssh://example.invalid/upstream.git",
+      "use": "git",
+      "expected": "ok"
+    },
+    {
+      "url": "git@example.invalid:upstream.git",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "http://example.invalid/upstream.git",
+      "use": "git",
+      "expected": "insecure-url"
+    },
+    {
+      "url": "git://example.invalid/upstream.git",
+      "use": "git",
+      "expected": "insecure-url"
+    },
+    {
+      "url": "ext::sh -c touch% /tmp/marker",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "fd::3",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "ftp://example.invalid/upstream.git",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "file:///srv/upstream.git",
+      "use": "git",
+      "expected": "local-url"
+    },
+    {
+      "url": "/srv/upstream.git",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "../upstream",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "example.invalid:upstream.git",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "-oProxyCommand=touch@example.invalid:x",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "ssh://-oProxyCommand=touch/x",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "ssh://-oProxyCommand=touch:22/x",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "git@-oProxyCommand=touch:x",
+      "use": "git",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "https://example.invalid/lib.kpar",
+      "use": "archive",
+      "expected": "ok"
+    },
+    {
+      "url": "http://example.invalid/lib.kpar",
+      "use": "archive",
+      "expected": "insecure-url"
+    },
+    {
+      "url": "ssh://example.invalid/lib.kpar",
+      "use": "archive",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "git@example.invalid:lib.kpar",
+      "use": "archive",
+      "expected": "unsupported-url"
+    },
+    {
+      "url": "git://example.invalid/lib.kpar",
+      "use": "archive",
+      "expected": "unsupported-url"
+    }
+  ],
+  "redaction": [
+    {
+      "url": "https://user:token@example.invalid/r.git",
+      "displayed": "https://***@example.invalid/r.git"
+    },
+    {
+      "url": "https://token@example.invalid/r.git",
+      "displayed": "https://***@example.invalid/r.git"
+    },
+    {
+      "url": "https://example.invalid/lib.kpar?token=abc&x=1",
+      "displayed": "https://example.invalid/lib.kpar?***"
+    },
+    {
+      "url": "https://example.invalid/r.git#frag",
+      "displayed": "https://example.invalid/r.git#***"
+    },
+    {
+      "url": "https://example.invalid/r.git#a?token=abc",
+      "displayed": "https://example.invalid/r.git#***"
+    },
+    {
+      "url": "ssh://git@example.invalid/r.git",
+      "displayed": "ssh://git@example.invalid/r.git"
+    },
+    {
+      "url": "ssh://git:secret@example.invalid/r.git",
+      "displayed": "ssh://***@example.invalid/r.git"
+    },
+    {
+      "url": "git@example.invalid:r.git",
+      "displayed": "git@example.invalid:r.git"
+    },
+    {
+      "url": "https://example.invalid/r.git",
+      "displayed": "https://example.invalid/r.git"
+    },
+    {
+      "url": "not a url",
+      "displayed": "not a url"
+    }
+  ],
+  "display": [
+    {
+      "text": "model/A.sysml",
+      "displayed": "model/A.sysml"
+    },
+    {
+      "text": "a\nb",
+      "displayed": "a\\u{000A}b"
+    },
+    {
+      "text": "tab\t",
+      "displayed": "tab\\u{0009}"
+    },
+    {
+      "text": "\u001b[31mred",
+      "displayed": "\\u{001B}[31mred"
+    },
+    {
+      "text": "del\u007f",
+      "displayed": "del\\u{007F}"
+    },
+    {
+      "text": "\u0085next",
+      "displayed": "\\u{0085}next"
+    },
+    {
+      "text": "evil\u202etxt.sysml",
+      "displayed": "evil\\u{202E}txt.sysml"
+    },
+    {
+      "text": "isolate\u2067x\u2069",
+      "displayed": "isolate\\u{2067}x\\u{2069}"
+    },
+    {
+      "text": "zero\u200bwidth",
+      "displayed": "zero\\u{200B}width"
+    },
+    {
+      "text": "bom\ufeff",
+      "displayed": "bom\\u{FEFF}"
+    },
+    {
+      "text": "arabic\u061cmark",
+      "displayed": "arabic\\u{061C}mark"
+    },
+    {
+      "text": "back\\slash",
+      "displayed": "back\\\\slash"
+    },
+    {
+      "text": "caf\u00e9",
+      "displayed": "caf\u00e9"
+    },
+    {
+      "text": "e\u0301",
+      "displayed": "e\u0301"
+    },
+    {
+      "text": "\ud835\udd38",
+      "displayed": "\ud835\udd38"
+    }
+  ],
+  "links": [
+    {
+      "name": "origin-plain",
+      "shows": "An ordinary path origin.",
+      "tree": {
+        "libs/pkg/.project.json": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+      },
+      "op": "resolve",
+      "path": "libs/pkg",
+      "expected": "ok"
+    },
+    {
+      "name": "origin-through-linked-directory",
+      "shows": "A segment of the path is a link to a directory outside the workspace.",
+      "tree": {},
+      "outside": {
+        "libs/pkg/.project.json": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+      },
+      "links": {
+        "libs": "outside:libs"
+      },
+      "op": "resolve",
+      "path": "libs/pkg",
+      "expected": "path-through-link"
+    },
+    {
+      "name": "origin-is-link",
+      "shows": "The last segment is a link.",
+      "tree": {},
+      "outside": {
+        "pkg/.project.json": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+      },
+      "links": {
+        "libs/pkg": "outside:pkg"
+      },
+      "op": "resolve",
+      "path": "libs/pkg",
+      "expected": "path-through-link"
+    },
+    {
+      "name": "origin-link-inside-workspace",
+      "shows": "A link whose target is inside the workspace is still refused.",
+      "tree": {
+        "vendor/pkg/.project.json": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+      },
+      "links": {
+        "libs/pkg": "workspace:vendor/pkg"
+      },
+      "op": "resolve",
+      "path": "libs/pkg",
+      "expected": "path-through-link"
+    },
+    {
+      "name": "root-is-link",
+      "shows": "A listed root resolves the same way.",
+      "tree": {},
+      "outside": {
+        "app/.project.json": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+      },
+      "links": {
+        "app": "outside:app"
+      },
+      "op": "resolve",
+      "path": "app",
+      "expected": "path-through-link"
+    },
+    {
+      "name": "lock-write",
+      "shows": "The lock is written by a temporary file and a rename; no temporary file remains.",
+      "tree": {
+        ".project-lock.json": "old\n"
+      },
+      "op": "write",
+      "path": ".project-lock.json",
+      "expected": "ok"
+    },
+    {
+      "name": "lock-is-link",
+      "shows": "The lock path is a link to a file outside: refused, and the file outside is unchanged.",
+      "tree": {},
+      "outside": {
+        "victim.txt": "keep\n"
+      },
+      "links": {
+        ".project-lock.json": "outside:victim.txt"
+      },
+      "op": "write",
+      "path": ".project-lock.json",
+      "expected": "managed-path-is-link"
+    },
+    {
+      "name": "lock-dangling-link",
+      "shows": "A dangling link is refused too; nothing is created at its target.",
+      "tree": {},
+      "links": {
+        ".project-lock.json": "outside:missing.txt"
+      },
+      "op": "write",
+      "path": ".project-lock.json",
+      "expected": "managed-path-is-link"
+    },
+    {
+      "name": "materialize-no-exec",
+      "shows": "A tree is written without execute permission, whatever its source said.",
+      "tree": {},
+      "op": "materialize",
+      "path": "staging/p",
+      "files": {
+        ".project.json": {
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        },
+        "run.sh": {
+          "text": "#!/bin/sh\necho hi\n",
+          "executable": true
+        }
+      },
+      "expected": "ok"
+    },
+    {
+      "name": "materialize-into-link",
+      "shows": "The staging directory is a link: refused, nothing is written at its target.",
+      "tree": {},
+      "outside": {
+        "elsewhere/keep.txt": "keep\n"
+      },
+      "links": {
+        "staging/p": "outside:elsewhere"
+      },
+      "op": "materialize",
+      "path": "staging/p",
+      "files": {
+        ".project.json": {
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        }
+      },
+      "expected": "managed-path-is-link"
+    },
+    {
+      "name": "materialize-not-empty",
+      "shows": "The staging directory already holds a file: refused.",
+      "tree": {
+        "staging/p/old.txt": "old\n"
+      },
+      "op": "materialize",
+      "path": "staging/p",
+      "files": {
+        ".project.json": {
+          "text": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n"
+        }
+      },
+      "expected": "staging-not-empty"
+    }
+  ],
+  "git": {
+    "shows": "A hostile repository: its own config sets a required smudge and clean filter, a textconv driver, an fsmonitor command, an LFS smudge filter and an ext:: remote; it has post-checkout, pre-commit and post-merge hooks, a submodule entry, an LFS pointer and an executable file. Every hostile command writes a marker file.",
+    "files": {
+      "pkg/.project.json": "{\"name\": \"p\", \"version\": \"1.0.0\"}\n",
+      "pkg/model/A.sysml": "package A;\n",
+      "pkg/big.bin": "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n",
+      ".gitattributes": "*.sysml filter=evil diff=evil\n*.bin filter=lfs diff=lfs merge=lfs -text\n"
+    },
+    "executable": [
+      "pkg/run.sh"
+    ],
+    "executableText": "#!/bin/sh\ntouch \"$MARKERS/run\"\n",
+    "submodule": {
+      "path": "pkg/vendor/sub",
+      "commit": "1111111111111111111111111111111111111111"
+    },
+    "config": {
+      "filter.evil.smudge": "touch {markers}/smudge; cat",
+      "filter.evil.clean": "touch {markers}/clean; cat",
+      "filter.evil.required": "true",
+      "diff.evil.textconv": "sh -c 'touch {markers}/textconv; cat \"$0\"'",
+      "core.fsmonitor": "touch {markers}/fsmonitor; true",
+      "remote.evil.url": "ext::sh -c touch% {markers}/ext",
+      "filter.lfs.smudge": "touch {markers}/lfs; cat"
+    },
+    "hooks": {
+      "post-checkout": "#!/bin/sh\ntouch {markers}/post-checkout\n",
+      "pre-commit": "#!/bin/sh\ntouch {markers}/pre-commit\n",
+      "post-merge": "#!/bin/sh\ntouch {markers}/post-merge\n"
+    },
+    "expected": {
+      "safeRead": {
+        "subdirectory": "pkg",
+        "members": [
+          ".project.json",
+          "big.bin",
+          "model/A.sysml",
+          "run.sh"
+        ],
+        "errors": [
+          [
+            "unsupported-entry",
+            "vendor/sub"
+          ]
+        ],
+        "markers": []
+      },
+      "safeFetch": {
+        "remote": "evil",
+        "fails": true,
+        "markers": []
+      },
+      "unsafeCheckout": {
+        "markersInclude": [
+          "lfs",
+          "post-checkout",
+          "smudge"
+        ]
+      },
+      "unsafeFetch": {
+        "markersInclude": [
+          "ext"
+        ]
+      }
+    }
+  }
+}
