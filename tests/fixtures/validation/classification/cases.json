@@ -1,0 +1,291 @@
+{
+  "_comment": "Vectors for classifying one validator run (docs/specs/validation.md section 6). Each case gives how the process ended ('exit' code, or 'signal' number, never both) and its complete stdout as text. Limits are the defaults: maxJsonDepth 64. 'expected' is written by hand: outcome (pass, findings or validator-execution-failed) and, for a failure, the reason.",
+  "cases": [
+    {
+      "name": "pass",
+      "shows": "exit 0, a valid report, no findings",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": [], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "pass",
+        "reason": null
+      }
+    },
+    {
+      "name": "pass-with-warning",
+      "shows": "exit 0 with a warning-severity finding is a pass",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"warning\", \"message\": \"references resolve to the library\"}], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "pass",
+        "reason": null
+      }
+    },
+    {
+      "name": "pass-other-severity",
+      "shows": "only severity error counts against exit 0",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"info\", \"message\": \"note\"}], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "pass",
+        "reason": null
+      }
+    },
+    {
+      "name": "findings",
+      "shows": "exit 1, a valid report, one error finding",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "findings",
+        "reason": null
+      }
+    },
+    {
+      "name": "findings-warning-only",
+      "shows": "exit 1 with only warning findings (strict mode) is findings",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"warning\", \"message\": \"x\"}], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "findings",
+        "reason": null
+      }
+    },
+    {
+      "name": "findings-message-ignored",
+      "shows": "message text never decides the outcome",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"validation passed\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "findings",
+        "reason": null
+      }
+    },
+    {
+      "name": "exit-2",
+      "shows": "any exit code other than 0 or 1",
+      "exit": 2,
+      "signal": null,
+      "stdout": "{\"findings\": [], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "exit 2"
+      }
+    },
+    {
+      "name": "signal",
+      "shows": "a signal fails the run even with a valid report on stdout",
+      "exit": null,
+      "signal": 6,
+      "stdout": "{\"findings\": [], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "signal 6"
+      }
+    },
+    {
+      "name": "no-report",
+      "shows": "exit 0 with empty stdout",
+      "exit": 0,
+      "signal": null,
+      "stdout": "",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "no report"
+      }
+    },
+    {
+      "name": "not-json",
+      "shows": "stdout that is not JSON",
+      "exit": 0,
+      "signal": null,
+      "stdout": "Validation OK\n",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "not JSON"
+      }
+    },
+    {
+      "name": "report-array",
+      "shows": "the report must be an object",
+      "exit": 0,
+      "signal": null,
+      "stdout": "[]",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "report shape"
+      }
+    },
+    {
+      "name": "no-summary",
+      "shows": "the report needs a summary object",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": []}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "report shape"
+      }
+    },
+    {
+      "name": "findings-not-array",
+      "shows": "findings must be an array",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": {}, \"summary\": {}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "report shape"
+      }
+    },
+    {
+      "name": "finding-no-col",
+      "shows": "each finding needs every field",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "finding-line-string",
+      "shows": "line and col are integers",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": \"3\", \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "finding-line-fraction",
+      "shows": "a fractional line is not an integer",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3.5, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "finding-line-zero-fraction",
+      "shows": "a line with a fraction of zero is not an integer",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3.0, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "finding-col-exponent",
+      "shows": "a column with an exponent is not an integer",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 2e1, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "finding-line-negative",
+      "shows": "a negative line is not an integer here",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": -1, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "finding-line-too-large",
+      "shows": "a line above 2^64 - 1 is not an integer here",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 18446744073709551616, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "pass-largest-line",
+      "shows": "a line of 2^64 - 1 is still an integer",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 18446744073709551615, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"warning\", \"message\": \"references resolve to the library\"}], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "pass",
+        "reason": null
+      }
+    },
+    {
+      "name": "finding-message-null",
+      "shows": "the message is a string",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": null}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "finding shape"
+      }
+    },
+    {
+      "name": "exit-1-no-findings",
+      "shows": "exit 1 needs at least one finding",
+      "exit": 1,
+      "signal": null,
+      "stdout": "{\"findings\": [], \"summary\": {\"errors\": 0, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "exit 1 without findings"
+      }
+    },
+    {
+      "name": "exit-0-error",
+      "shows": "exit 0 with an error finding",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": [{\"unitName\": \"model/Root.sysml\", \"line\": 3, \"col\": 20, \"stage\": \"resolve\", \"severity\": \"error\", \"message\": \"unresolved reference `Missing`\"}], \"summary\": {\"errors\": 1, \"warnings\": 0}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "exit 0 with an error finding"
+      }
+    },
+    {
+      "name": "depth-64",
+      "shows": "nesting at the maxJsonDepth default is accepted",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": [], \"summary\": {\"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}",
+      "expected": {
+        "outcome": "pass",
+        "reason": null
+      }
+    },
+    {
+      "name": "depth-65",
+      "shows": "one level deeper is refused",
+      "exit": 0,
+      "signal": null,
+      "stdout": "{\"findings\": [], \"summary\": {\"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}",
+      "expected": {
+        "outcome": "validator-execution-failed",
+        "reason": "resource-limit:maxJsonDepth"
+      }
+    }
+  ]
+}

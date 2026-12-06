@@ -1,0 +1,432 @@
+{
+  "_comment": "Cases for deriving one validator invocation from a lock (docs/specs/validation.md section 2). Each case is the base state of the freshness vectors (tests/fixtures/freshness/cases.json) with 'before' edits, merged as those vectors merge them ('provider_set_file' selects that file with the SHA-256 of its bytes as written). Resolve that state into a lock (docs/specs/sources.md section 6), then apply 'after': 'store' gives [iri, 'remove' | 'add-file'] for that package's stored object ('add-file' adds one file to it), 'remove' deletes workspace files, and 'write' replaces them. Then derive the invocation for 'root'. 'expected' is written by hand: library [iri, dir], packages [iri, kind, dir] and files [argv path, owner, member], each in order; argv is ['check', '--format', 'json', '--lib', <env>/lib, ...file paths]. Or 'error' is the code. 'env' is the environment directory these cases assume, relative to the workspace; an implementation that writes elsewhere maps it.",
+  "env": ".syspm/env",
+  "cases": [
+    {
+      "name": "base",
+      "root": ".",
+      "shows": "validation.md section 2: the root's files first, then each package in IRI order; the live package read in place, the captured ones (from a path and from Git) under the environment directory; a provider set that provides nothing gives an empty library folder",
+      "expected": {
+        "library": [],
+        "packages": [
+          [
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "live",
+            "libs/component-library"
+          ],
+          [
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "captured",
+            ".syspm/env/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+          ],
+          [
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "captured",
+            ".syspm/env/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ]
+        ],
+        "files": [
+          [
+            "model/Vehicle.sysml",
+            ".",
+            "model/Vehicle.sysml"
+          ],
+          [
+            "libs/component-library/model/ComponentLib.sysml",
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "model/ComponentLib.sysml"
+          ],
+          [
+            ".syspm/env/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719/model/GaugeLib.sysml",
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "model/GaugeLib.sysml"
+          ],
+          [
+            ".syspm/env/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7/model/UnitsLib.sysml",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "model/UnitsLib.sysml"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "discovery-rules",
+      "root": ".",
+      "shows": "validation.md section 2: model file discovery (project-metadata.md section 3.3). Hidden directories, other extensions (case-sensitive), a file named only '.sysml' and a nested project are skipped; a hidden file with a model extension is kept; paths sort by UTF-8 bytes (U+FF21 before U+1F600, the reverse of UTF-16 order)",
+      "before": {
+        "tree": {
+          "model/B.sysml": "package P {\n}\n",
+          "model/b/A.sysml": "package P {\n}\n",
+          "model/Extra.kerml": "package P {\n}\n",
+          "model/notes.txt": "x\n",
+          "model/.drafts/Old.sysml": "package P {\n}\n",
+          "model/.hidden.sysml": "package P {\n}\n",
+          "model/.sysml": "package P {\n}\n",
+          "model/Upper.SysML": "package P {\n}\n",
+          "model/Ａ.sysml": "package P {\n}\n",
+          "model/😀.sysml": "package P {\n}\n",
+          "extras/other/.project.json": {
+            "json": {
+              "name": "other",
+              "version": "1.0.0",
+              "usage": []
+            }
+          },
+          "extras/other/model/Other.sysml": "package P {\n}\n"
+        }
+      },
+      "expected": {
+        "library": [],
+        "packages": [
+          [
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "live",
+            "libs/component-library"
+          ],
+          [
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "captured",
+            ".syspm/env/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+          ],
+          [
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "captured",
+            ".syspm/env/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ]
+        ],
+        "files": [
+          [
+            "model/.hidden.sysml",
+            ".",
+            "model/.hidden.sysml"
+          ],
+          [
+            "model/B.sysml",
+            ".",
+            "model/B.sysml"
+          ],
+          [
+            "model/Extra.kerml",
+            ".",
+            "model/Extra.kerml"
+          ],
+          [
+            "model/Vehicle.sysml",
+            ".",
+            "model/Vehicle.sysml"
+          ],
+          [
+            "model/b/A.sysml",
+            ".",
+            "model/b/A.sysml"
+          ],
+          [
+            "model/Ａ.sysml",
+            ".",
+            "model/Ａ.sysml"
+          ],
+          [
+            "model/😀.sysml",
+            ".",
+            "model/😀.sysml"
+          ],
+          [
+            "libs/component-library/model/ComponentLib.sysml",
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "model/ComponentLib.sysml"
+          ],
+          [
+            ".syspm/env/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719/model/GaugeLib.sysml",
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "model/GaugeLib.sysml"
+          ],
+          [
+            ".syspm/env/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7/model/UnitsLib.sysml",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "model/UnitsLib.sysml"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "second-root-closure",
+      "root": "libs/component-library",
+      "shows": "validation.md section 2: a second root's invocation loads only its own closure (units-library), not the other root's packages",
+      "before": {
+        "roots": [
+          ".",
+          "libs/component-library"
+        ]
+      },
+      "expected": {
+        "library": [],
+        "packages": [
+          [
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "captured",
+            ".syspm/env/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ]
+        ],
+        "files": [
+          [
+            "libs/component-library/model/ComponentLib.sysml",
+            "libs/component-library",
+            "model/ComponentLib.sysml"
+          ],
+          [
+            ".syspm/env/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7/model/UnitsLib.sysml",
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "model/UnitsLib.sysml"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "provider-set-library",
+      "root": ".",
+      "shows": "validation.md section 2: a provided project goes to the library folder as a verified copy named by its digest, and never into the file list",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ],
+        "tree": {
+          "providers/units.provider-set.json": {
+            "json": {
+              "format": "provider-set-v1",
+              "name": "Example set providing units-library",
+              "provides": [
+                {
+                  "digest": {
+                    "algorithm": "sha256",
+                    "format": "included-tree-v1",
+                    "policy": "default-v1",
+                    "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+                  },
+                  "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "origin": {
+                    "path": "vendor/units-library"
+                  },
+                  "version": "0.1.0"
+                }
+              ]
+            }
+          }
+        },
+        "provider_set_file": "providers/units.provider-set.json"
+      },
+      "expected": {
+        "library": [
+          [
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            ".syspm/env/lib/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ]
+        ],
+        "packages": [
+          [
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "live",
+            "libs/component-library"
+          ],
+          [
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "captured",
+            ".syspm/env/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+          ]
+        ],
+        "files": [
+          [
+            "model/Vehicle.sysml",
+            ".",
+            "model/Vehicle.sysml"
+          ],
+          [
+            "libs/component-library/model/ComponentLib.sysml",
+            "https://example.invalid/syspm-experiment/component-library.kpar",
+            "model/ComponentLib.sysml"
+          ],
+          [
+            ".syspm/env/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719/model/GaugeLib.sysml",
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "model/GaugeLib.sysml"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "object-missing",
+      "root": ".",
+      "shows": "validation.md section 2: a captured package whose stored object is gone",
+      "after": {
+        "store": [
+          [
+            "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "remove"
+          ]
+        ]
+      },
+      "error": "object-missing"
+    },
+    {
+      "name": "object-content-changed",
+      "root": ".",
+      "shows": "validation.md section 2: a captured package whose stored object no longer has its recorded digest",
+      "after": {
+        "store": [
+          [
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "add-file"
+          ]
+        ]
+      },
+      "error": "object-content-changed"
+    },
+    {
+      "name": "library-object-changed",
+      "root": ".",
+      "shows": "validation.md section 2: a provided project is verified even though the file list never names it",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ],
+        "tree": {
+          "providers/units.provider-set.json": {
+            "json": {
+              "format": "provider-set-v1",
+              "name": "Example set providing units-library",
+              "provides": [
+                {
+                  "digest": {
+                    "algorithm": "sha256",
+                    "format": "included-tree-v1",
+                    "policy": "default-v1",
+                    "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+                  },
+                  "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "origin": {
+                    "path": "vendor/units-library"
+                  },
+                  "version": "0.1.0"
+                }
+              ]
+            }
+          }
+        },
+        "provider_set_file": "providers/units.provider-set.json"
+      },
+      "after": {
+        "store": [
+          [
+            "https://example.invalid/syspm-experiment/units-library.kpar",
+            "add-file"
+          ]
+        ]
+      },
+      "error": "object-content-changed"
+    },
+    {
+      "name": "live-package-missing",
+      "root": ".",
+      "shows": "validation.md section 2: a live package read in place must still be a package",
+      "after": {
+        "remove": [
+          "libs/component-library/.project.json"
+        ]
+      },
+      "error": "live-package-missing"
+    },
+    {
+      "name": "provider-set-changed",
+      "root": ".",
+      "shows": "validation.md section 2: the selected description must still have the recorded SHA-256",
+      "before": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ],
+        "tree": {
+          "providers/units.provider-set.json": {
+            "json": {
+              "format": "provider-set-v1",
+              "name": "Example set providing units-library",
+              "provides": [
+                {
+                  "digest": {
+                    "algorithm": "sha256",
+                    "format": "included-tree-v1",
+                    "policy": "default-v1",
+                    "value": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+                  },
+                  "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "origin": {
+                    "path": "vendor/units-library"
+                  },
+                  "version": "0.1.0"
+                }
+              ]
+            }
+          }
+        },
+        "provider_set_file": "providers/units.provider-set.json"
+      },
+      "after": {
+        "write": {
+          "providers/units.provider-set.json": "{}\n"
+        }
+      },
+      "error": "provider-set-sha256-mismatch"
+    },
+    {
+      "name": "unknown-root",
+      "root": "libs",
+      "shows": "validation.md section 2: only a root recorded in the lock can be invoked",
+      "error": "unknown-root"
+    }
+  ]
+}
