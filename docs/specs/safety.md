@@ -17,28 +17,29 @@ Not here, but bound by this specification:
 
 - user source: listed roots and live packages;
 - credentials: tokens, SSH keys, helper output;
-- managed state: the lock, the object store, environment output;
+- managed state: the lock, the object store, environment output, the validator's cache;
 - files outside managed paths;
 - the integrity claim of a lock or baseline: that the bytes used are the bytes recorded.
 
 **Untrusted input:** everything obtained from an origin (manifests, metadata, model files, archives, Git repositories with their config and attributes) and provider-set descriptions. **The workspace's own `.project-sources.json` and lock** state the user's intent, but they can arrive in a pull request. They are validated like any other input and grant no authority: they never cause execution or a write outside a managed path.
 
-| Asset                                    | Threat                                                                                                    | Guarantee                                                                             | Section | Test vectors                                                           |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------- |
-| Files outside managed paths, credentials | A package, origin or shared file runs code: hooks, filters, LFS, fsmonitor, transport helpers, submodules | No operation runs code from packages, origins or shared files                         | 2       | `git`: guarded read and fetch create no marker; unguarded controls do  |
-| Files outside managed paths              | A managed write follows a link placed by an attacker                                                      | Managed paths are written atomically and never through a link                         | 3       | `links`: `lock-is-link`, `lock-dangling-link`, `materialize-into-link` |
-| User source, integrity                   | A path origin or root leads through a link to other content                                               | No link in any segment of a path origin or root                                       | 4       | `links`: `origin-*`, `root-is-link`                                    |
-| Files outside managed paths              | A materialized tree escapes staging or carries executables                                                | Only valid included trees are written, into empty staging, without execute permission | 5       | `links`: `materialize-*`; included-tree vectors                        |
-| Availability                             | Archive bombs, huge trees, deep JSON, malformed ZIP                                                       | Bounded work; sizes counted from bytes produced; ZIP structure checked                | 6       | `zip`, `paths`, `json`                                                 |
-| Integrity on first acquisition           | An unauthenticated transport is spoofed; a URL injects command options                                    | `https` and `ssh` only; option-like hosts refused                                     | 7       | `urls`                                                                 |
-| Credentials                              | A token or login appears in a shared file, the lock, an error or a log                                    | No user information in stored URLs; URLs redacted in all output                       | 7, 8    | `redaction`; `credentials-in-url` in the shared-format vectors         |
-| Managed state                            | A reader sees a partial lock; two runs interleave; a crash leaves a half-written state                    | Serialized runs, atomic replacement, last good state kept                             | 9       | None (section 12)                                                      |
-| The user                                 | A crafted name rewrites the terminal or disguises itself                                                  | Untrusted text escaped when displayed                                                 | 10      | `display`                                                              |
+| Asset                                    | Threat                                                                                                    | Guarantee                                                                                                            | Section | Test vectors                                                           |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------- |
+| Files outside managed paths, credentials | A package, origin or shared file runs code: hooks, filters, LFS, fsmonitor, transport helpers, submodules | No operation runs code from packages, origins or shared files                                                        | 2       | `git`: guarded read and fetch create no marker; unguarded controls do  |
+| Files outside managed paths, credentials | A workspace or package names the validator, or a validator run changes its inputs                         | The validator comes only from user or machine configuration, by digest; inputs and executable verified after the run | 2       | `validation` vectors; validator runs not in this repository            |
+| Files outside managed paths              | A managed write follows a link placed by an attacker                                                      | Managed paths are written atomically and never through a link                                                        | 3       | `links`: `lock-is-link`, `lock-dangling-link`, `materialize-into-link` |
+| User source, integrity                   | A path origin or root leads through a link to other content                                               | No link in any segment of a path origin or root                                                                      | 4       | `links`: `origin-*`, `root-is-link`                                    |
+| Files outside managed paths              | A materialized tree escapes staging or carries executables                                                | Only valid included trees are written, into empty staging, without execute permission                                | 5       | `links`: `materialize-*`; included-tree vectors                        |
+| Availability                             | Archive bombs, huge trees, deep JSON, malformed ZIP                                                       | Bounded work; sizes counted from bytes produced; ZIP structure checked                                               | 6       | `zip`, `paths`, `json`                                                 |
+| Integrity on first acquisition           | An unauthenticated transport is spoofed; a URL injects command options                                    | `https` and `ssh` only; option-like hosts refused                                                                    | 7       | `urls`                                                                 |
+| Credentials                              | A token or login appears in a shared file, the lock, an error or a log                                    | No user information in stored URLs; URLs redacted in all output                                                      | 7, 8    | `redaction`; `credentials-in-url` in the shared-format vectors         |
+| Managed state                            | A reader sees a partial lock; two runs interleave; a crash leaves a half-written state                    | Serialized runs, atomic replacement, last good state kept                                                            | 9       | None (section 12)                                                      |
+| The user                                 | A crafted name rewrites the terminal or disguises itself                                                  | Untrusted text escaped when displayed                                                                                | 10      | `display`                                                              |
 
 **Out of scope, stated as limits:**
 
 - a compromised syspm, operating system or Git installation;
-- exploits in modeling tools or validators, which resolve, use, check and update never run (section 2);
+- exploits in modeling tools or validators. syspm runs a validator only from `syspm validate`, and only the executable that user or machine configuration names; it does not sandbox it, so what the validator does beyond its inputs, environment, time and output is not controlled ([validation.md](validation.md) section 1);
 - **trust on first acquisition.** A digest only checks that bytes are the expected ones. An attacker who controls both the lock and the content wins. The control is review of lock changes, which change lists and update previews support ([modes.md](modes.md) section 8).
 
 ## 2. No execution
@@ -47,6 +48,7 @@ Not here, but bound by this specification:
 
 - No field in any standard or shared file causes execution. Unknown interchange properties are kept and never interpreted ([package-identity.md](package-identity.md) section 8).
 - No modeling tool, validator or package script is invoked by resolve, use, check or update ([modes.md](modes.md) section 2).
+- **A validator runs only from its own command**, `syspm validate`, and only the executable that user or machine configuration names by absolute path and SHA-256. Nothing in a workspace, package or origin can name, enable or replace it ([validation.md](validation.md) section 5).
 - Only user or machine configuration can enable a helper. Nothing inside a workspace, package or repository can.
 
 **Git is read with plumbing, in a hardened environment.** For example, reading a tree and its blobs:
@@ -73,6 +75,7 @@ git  -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never
 - `.project-sources.json`, and only on an explicit command;
 - the object store;
 - environment output;
+- outside every workspace, the validator's cache and its per-run home directory ([validation.md](validation.md) section 5);
 - its own temporary and staging entries inside those.
 
 It never writes to listed roots, live packages, or any path derived from untrusted data.
@@ -100,18 +103,19 @@ It never writes to listed roots, live packages, or any path derived from untrust
 
 **Limits.** Exceeding one is `resource-limit:<name>`. Limits never change a digest; they only turn acceptance into refusal. The defaults are provisional: they can be changed only by user or machine configuration, and will be tuned from measurements.
 
-| Limit             | Applies to                                             | Default | Value in the test vectors |
-| ----------------- | ------------------------------------------------------ | ------- | ------------------------- |
-| `maxEntries`      | Entries in an archive or tree                          | 100 000 | 3                         |
-| `maxFileBytes`    | Bytes produced for one file                            | 1 GiB   | 4096                      |
-| `maxTotalBytes`   | Bytes produced for one archive or tree                 | 4 GiB   | 6000                      |
-| `maxRatio`        | Produced bytes ÷ compressed bytes, per entry           | 1000    | 100                       |
-| `ratioFloorBytes` | `maxRatio` applies only above this many produced bytes | 1 MiB   | 1024                      |
-| `maxPathBytes`    | UTF-8 bytes in a member path                           | 1024    | 32                        |
-| `maxDepth`        | Segments in a member path                              | 64      | 4                         |
-| `maxJsonBytes`    | Bytes in one JSON file syspm parses                    | 16 MiB  | 256                       |
-| `maxJsonDepth`    | Nesting of objects and arrays                          | 64      | 4                         |
-| `maxPackages`     | Packages in one closure                                | 10 000  | Not tested                |
+| Limit                     | Applies to                                                                        | Default | Value in the test vectors |
+| ------------------------- | --------------------------------------------------------------------------------- | ------- | ------------------------- |
+| `maxEntries`              | Entries in an archive or tree                                                     | 100 000 | 3                         |
+| `maxFileBytes`            | Bytes produced for one file                                                       | 1 GiB   | 4096                      |
+| `maxTotalBytes`           | Bytes produced for one archive or tree                                            | 4 GiB   | 6000                      |
+| `maxRatio`                | Produced bytes ÷ compressed bytes, per entry                                      | 1000    | 100                       |
+| `ratioFloorBytes`         | `maxRatio` applies only above this many produced bytes                            | 1 MiB   | 1024                      |
+| `maxPathBytes`            | UTF-8 bytes in a member path                                                      | 1024    | 32                        |
+| `maxDepth`                | Segments in a member path                                                         | 64      | 4                         |
+| `maxJsonBytes`            | Bytes in one JSON file syspm parses                                               | 16 MiB  | 256                       |
+| `maxJsonDepth`            | Nesting of objects and arrays                                                     | 64      | 4                         |
+| `maxPackages`             | Packages in one closure                                                           | 10 000  | Not tested                |
+| `maxValidatorOutputBytes` | Bytes of a validator's standard output ([validation.md](validation.md) section 5) | 16 MiB  | Not tested here           |
 
 **Counting rules:**
 
@@ -193,16 +197,17 @@ This section is a contract; its implementation is tested with injected failures 
 
 ## 11. Codes
 
-| Code                                                                                                       | Meaning                                                                  | Section |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------- |
-| `managed-path-is-link`                                                                                     | A managed write's destination or staging directory is a symbolic link    | 3, 5    |
-| `path-through-link`                                                                                        | A segment of a path origin or root is a symbolic link                    | 4       |
-| `staging-not-empty`                                                                                        | A staging directory already holds something                              | 5       |
-| `resource-limit:<name>`                                                                                    | A limit of section 6 was exceeded                                        | 6       |
-| `overlapping-entries`, `entry-out-of-range`, `data-outside-entries`, `multi-disk-archive`, `invalid-zip64` | ZIP structure faults                                                     | 6       |
-| `insecure-url`, `unsupported-url`                                                                          | A URL refused at acquisition                                             | 7       |
-| `credentials-in-url`, `local-url`                                                                          | Existing format codes ([shared-formats.md](shared-formats.md) section 6) | 7       |
-| `unsupported-entry`, `symbolic-link`                                                                       | Existing included-tree codes, also reported for Git submodules and links | 2       |
+| Code                                                                                                       | Meaning                                                                          | Section |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------- |
+| `managed-path-is-link`                                                                                     | A managed write's destination or staging directory is a symbolic link            | 3, 5    |
+| `path-through-link`                                                                                        | A segment of a path origin or root is a symbolic link                            | 4       |
+| `staging-not-empty`                                                                                        | A staging directory already holds something                                      | 5       |
+| `resource-limit:<name>`                                                                                    | A limit of section 6 was exceeded                                                | 6       |
+| `overlapping-entries`, `entry-out-of-range`, `data-outside-entries`, `multi-disk-archive`, `invalid-zip64` | ZIP structure faults                                                             | 6       |
+| `insecure-url`, `unsupported-url`                                                                          | A URL refused at acquisition                                                     | 7       |
+| `credentials-in-url`, `local-url`                                                                          | Existing format codes ([shared-formats.md](shared-formats.md) section 6)         | 7       |
+| `unsupported-entry`, `symbolic-link`                                                                       | Existing included-tree codes, also reported for Git submodules and links         | 2       |
+| `validator-not-configured`, `validator-missing`, `validator-digest-mismatch`, `inputs-changed-during-run`  | Validator authority and verification ([validation.md](validation.md) section 10) | 2       |
 
 ## 12. Test vectors
 

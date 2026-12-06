@@ -84,7 +84,7 @@ An override is a separate, explicit record that accepts a version the constraint
 
 A project's declared exported namespaces are the keys of its `.meta.json` `index`, which Table 13 defines as the names in the project's global scope.
 
-Before a modeling tool loads a closure of packages, these keys are compared across it to find names that more than one package provides.
+Before a modeling tool loads a closure of packages, these keys are compared across it to find names that more than one package provides ([validation.md](validation.md) section 4).
 
 A project without `.meta.json` (a `meta-missing` warning, project-metadata.md section 4.1) has unknown exports. The comparison reports it as **not checked**, never as providing nothing.
 

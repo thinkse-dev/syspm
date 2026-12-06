@@ -1,0 +1,576 @@
+{
+  "_comment": "Cases for the export check (docs/specs/validation.md section 4). Each case's workspace is 'base' (the provided projects under stdlib/ and two provider-set descriptions) plus the case's 'tree'; every file is given as its exact text. The case's sources are its 'roots', its 'bindings', no overrides, and 'providerSet'. Resolve them (docs/specs/sources.md section 6), then for each root in 'expected' derive the invocation (section 2) and compare the declared exports of every tree it loads. 'expected' is written by hand: outcome ('ok', or the first error's code), errors ([code, name, owners in UTF-8 byte order], sorted by name) and warnings (owners with exports-unknown, in UTF-8 byte order).",
+  "iris": {
+    "packages": "https://example.invalid/syspm-validation/<name>.kpar",
+    "provided": "https://example.invalid/syspm-validation/std/<name>.kpar"
+  },
+  "base": {
+    "providers/std-unindexed.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard set with an unindexed project\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"abea1eb5d62ccbe635b9c22b727d349bdd60472423cd8b344d2c648bbf96c429\"\n      },\n      \"iri\": \"https://example.invalid/syspm-validation/std/base.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/base\"\n      },\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"3411cac4b4bf9827a3922949fc5a0569def43edf885f4988f018ebe4b6bbe1f9\"\n      },\n      \"iri\": \"https://example.invalid/syspm-validation/std/scalar-values.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/scalar-values\"\n      },\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"ca650f2a737d37d4c36e8fe6ec16ce9e77a045d592d12b1df2f41793b34579d5\"\n      },\n      \"iri\": \"https://example.invalid/syspm-validation/std/unindexed.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/unindexed\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n",
+    "providers/std.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard set\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"abea1eb5d62ccbe635b9c22b727d349bdd60472423cd8b344d2c648bbf96c429\"\n      },\n      \"iri\": \"https://example.invalid/syspm-validation/std/base.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/base\"\n      },\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"3411cac4b4bf9827a3922949fc5a0569def43edf885f4988f018ebe4b6bbe1f9\"\n      },\n      \"iri\": \"https://example.invalid/syspm-validation/std/scalar-values.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/scalar-values\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n",
+    "stdlib/base/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Base\": \"Base.kerml\"\n  }\n}\n",
+    "stdlib/base/.project.json": "{\n  \"name\": \"base\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+    "stdlib/base/Base.kerml": "standard library package Base {\n}\n",
+    "stdlib/scalar-values/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"ScalarValues\": \"ScalarValues.kerml\"\n  }\n}\n",
+    "stdlib/scalar-values/.project.json": "{\n  \"name\": \"scalar-values\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+    "stdlib/scalar-values/ScalarValues.kerml": "standard library package ScalarValues {\n}\n",
+    "stdlib/unindexed/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\"\n}\n",
+    "stdlib/unindexed/.project.json": "{\n  \"name\": \"unindexed\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+    "stdlib/unindexed/Unindexed.kerml": "standard library package Unindexed {\n}\n"
+  },
+  "cases": [
+    {
+      "name": "no-collision",
+      "shows": "C1, C2: the root, one live package and two provided projects declare distinct names",
+      "tree": {
+        "gauges/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Gauges\": \"model/Gauges.sysml\"\n  }\n}\n",
+        "gauges/.project.json": "{\n  \"name\": \"gauges\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "gauges/model/Gauges.sysml": "package Gauges {\n}\n",
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/gauges.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/gauges.kpar",
+          "kind": "live",
+          "origin": {
+            "path": "gauges"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "ok",
+          "errors": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "diamond-both-units",
+      "shows": "C4: two packages reached through different paths both declare UnitsLib",
+      "tree": {
+        "acme-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "acme-units/.project.json": "{\n  \"name\": \"acme-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "acme-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "lib-a/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"LibA\": \"model/LibA.sysml\"\n  }\n}\n",
+        "lib-a/.project.json": "{\n  \"name\": \"lib-a\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/acme-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "lib-a/model/LibA.sysml": "package LibA {\n}\n",
+        "lib-b/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"LibB\": \"model/LibB.sysml\"\n  }\n}\n",
+        "lib-b/.project.json": "{\n  \"name\": \"lib-b\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/other-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "lib-b/model/LibB.sysml": "package LibB {\n}\n",
+        "other-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "other-units/.project.json": "{\n  \"name\": \"other-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "other-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/lib-a.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    },\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/lib-b.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/acme-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "acme-units"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/lib-a.kpar",
+          "kind": "live",
+          "origin": {
+            "path": "lib-a"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/lib-b.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "lib-b"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/other-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "other-units"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "duplicate-export",
+          "errors": [
+            [
+              "duplicate-export",
+              "UnitsLib",
+              [
+                "https://example.invalid/syspm-validation/acme-units.kpar",
+                "https://example.invalid/syspm-validation/other-units.kpar"
+              ]
+            ]
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "unreferenced-duplicate",
+      "shows": "C1, C4: a clash is reported even when no model file references the name",
+      "tree": {
+        "acme-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "acme-units/.project.json": "{\n  \"name\": \"acme-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "acme-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "other-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "other-units/.project.json": "{\n  \"name\": \"other-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "other-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/acme-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    },\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/other-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/acme-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "acme-units"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/other-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "other-units"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "duplicate-export",
+          "errors": [
+            [
+              "duplicate-export",
+              "UnitsLib",
+              [
+                "https://example.invalid/syspm-validation/acme-units.kpar",
+                "https://example.invalid/syspm-validation/other-units.kpar"
+              ]
+            ]
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "package-shadows-library",
+      "shows": "C3: a package declares a name a provided project declares",
+      "tree": {
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/shadow.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n",
+        "shadow/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"ScalarValues\": \"model/ScalarValues.sysml\"\n  }\n}\n",
+        "shadow/.project.json": "{\n  \"name\": \"shadow\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "shadow/model/ScalarValues.sysml": "package ScalarValues {\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/shadow.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "shadow"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "shadowed-library-namespace",
+          "errors": [
+            [
+              "shadowed-library-namespace",
+              "ScalarValues",
+              [
+                "https://example.invalid/syspm-validation/shadow.kpar",
+                "https://example.invalid/syspm-validation/std/scalar-values.kpar"
+              ]
+            ]
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "root-shadows-library",
+      "shows": "C3: the root itself declares a provided name",
+      "tree": {
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\",\n    \"ScalarValues\": \"model/ScalarValues.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n",
+        "root/model/ScalarValues.sysml": "package ScalarValues {\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "shadowed-library-namespace",
+          "errors": [
+            [
+              "shadowed-library-namespace",
+              "ScalarValues",
+              [
+                "https://example.invalid/syspm-validation/std/scalar-values.kpar",
+                "root"
+              ]
+            ]
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "no-meta-json",
+      "shows": "C5: a package without .meta.json is a warning, and the check passes",
+      "tree": {
+        "gauges/.project.json": "{\n  \"name\": \"gauges\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "gauges/model/Gauges.sysml": "package Gauges {\n}\n",
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/gauges.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/gauges.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "gauges"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "ok",
+          "errors": [],
+          "warnings": [
+            "https://example.invalid/syspm-validation/gauges.kpar"
+          ]
+        }
+      }
+    },
+    {
+      "name": "no-index",
+      "shows": "C5: a root whose .meta.json has no index: unknown, not \"provides nothing\"",
+      "tree": {
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\"\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "ok",
+          "errors": [],
+          "warnings": [
+            "root"
+          ]
+        }
+      }
+    },
+    {
+      "name": "library-exports-unknown",
+      "shows": "C5: a provided project without an index is a warning too",
+      "tree": {
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [],
+      "providerSet": {
+        "path": "providers/std-unindexed.provider-set.json",
+        "sha256": "a678ea559d46e7d4b63b673844e873c8c50ceb3ceda9aa0c189530f6daadf81b"
+      },
+      "expected": {
+        "root": {
+          "outcome": "ok",
+          "errors": [],
+          "warnings": [
+            "https://example.invalid/syspm-validation/std/unindexed.kpar"
+          ]
+        }
+      }
+    },
+    {
+      "name": "same-content-two-iris",
+      "shows": "C4: identical content bound under two IRIs declares its names twice",
+      "tree": {
+        "acme-units-mirror/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "acme-units-mirror/.project.json": "{\n  \"name\": \"acme-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "acme-units-mirror/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "acme-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "acme-units/.project.json": "{\n  \"name\": \"acme-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "acme-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/acme-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    },\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/acme-units-mirror.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/acme-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "acme-units"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/acme-units-mirror.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "acme-units-mirror"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "duplicate-export",
+          "errors": [
+            [
+              "duplicate-export",
+              "UnitsLib",
+              [
+                "https://example.invalid/syspm-validation/acme-units-mirror.kpar",
+                "https://example.invalid/syspm-validation/acme-units.kpar"
+              ]
+            ]
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "case-differs",
+      "shows": "C2: names compare exactly; Units and units are different names",
+      "tree": {
+        "lower/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"units\": \"model/units.sysml\"\n  }\n}\n",
+        "lower/.project.json": "{\n  \"name\": \"lower\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "lower/model/units.sysml": "package units {\n}\n",
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/lower.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    },\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/upper.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n",
+        "upper/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Units\": \"model/Units.sysml\"\n  }\n}\n",
+        "upper/.project.json": "{\n  \"name\": \"upper\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "upper/model/Units.sysml": "package Units {\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/lower.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "lower"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/upper.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "upper"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "ok",
+          "errors": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "two-errors",
+      "shows": "C6: every clash is listed, sorted by name; the first gives the outcome",
+      "tree": {
+        "acme-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "acme-units/.project.json": "{\n  \"name\": \"acme-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "acme-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "other-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "other-units/.project.json": "{\n  \"name\": \"other-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "other-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "root/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "root/.project.json": "{\n  \"name\": \"root\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/acme-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    },\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/other-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    },\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/shadow.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "root/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n",
+        "shadow/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Base\": \"model/Base.sysml\"\n  }\n}\n",
+        "shadow/.project.json": "{\n  \"name\": \"shadow\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "shadow/model/Base.sysml": "package Base {\n}\n"
+      },
+      "roots": [
+        "root"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/acme-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "acme-units"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/other-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "other-units"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/shadow.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "shadow"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "root": {
+          "outcome": "shadowed-library-namespace",
+          "errors": [
+            [
+              "shadowed-library-namespace",
+              "Base",
+              [
+                "https://example.invalid/syspm-validation/shadow.kpar",
+                "https://example.invalid/syspm-validation/std/base.kpar"
+              ]
+            ],
+            [
+              "duplicate-export",
+              "UnitsLib",
+              [
+                "https://example.invalid/syspm-validation/acme-units.kpar",
+                "https://example.invalid/syspm-validation/other-units.kpar"
+              ]
+            ]
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "name": "separate-roots",
+      "shows": "C1: two roots each use one units library; they are never loaded together",
+      "tree": {
+        "acme-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "acme-units/.project.json": "{\n  \"name\": \"acme-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "acme-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n",
+        "app-a/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "app-a/.project.json": "{\n  \"name\": \"app-a\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/acme-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "app-a/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n",
+        "app-b/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"Consumer\": \"model/Consumer.sysml\"\n  }\n}\n",
+        "app-b/.project.json": "{\n  \"name\": \"app-b\",\n  \"version\": \"1.0.0\",\n  \"usage\": [\n    {\n      \"resource\": \"https://example.invalid/syspm-validation/other-units.kpar\",\n      \"versionConstraint\": \"1.0.0\"\n    }\n  ]\n}\n",
+        "app-b/model/Consumer.sysml": "package Consumer {\n    private import ScalarValues::Real;\n}\n",
+        "other-units/.meta.json": "{\n  \"created\": \"2026-11-13T00:00:00Z\",\n  \"index\": {\n    \"UnitsLib\": \"model/UnitsLib.sysml\"\n  }\n}\n",
+        "other-units/.project.json": "{\n  \"name\": \"other-units\",\n  \"version\": \"1.0.0\",\n  \"usage\": []\n}\n",
+        "other-units/model/UnitsLib.sysml": "package UnitsLib {\n}\n"
+      },
+      "roots": [
+        "app-a",
+        "app-b"
+      ],
+      "bindings": [
+        {
+          "iri": "https://example.invalid/syspm-validation/acme-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "acme-units"
+          }
+        },
+        {
+          "iri": "https://example.invalid/syspm-validation/other-units.kpar",
+          "kind": "captured",
+          "origin": {
+            "path": "other-units"
+          }
+        }
+      ],
+      "providerSet": {
+        "path": "providers/std.provider-set.json",
+        "sha256": "45fcd1a49b5acf24b1d24445ade5fba35a750c00b66fb7fd381ffab95ca3a719"
+      },
+      "expected": {
+        "app-a": {
+          "outcome": "ok",
+          "errors": [],
+          "warnings": []
+        },
+        "app-b": {
+          "outcome": "ok",
+          "errors": [],
+          "warnings": []
+        }
+      }
+    }
+  ]
+}
