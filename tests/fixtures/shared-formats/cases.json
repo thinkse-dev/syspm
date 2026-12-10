@@ -583,6 +583,38 @@
     {
       "url": "file://user@example.invalid/srv/upstream.git",
       "expected": "credentials-in-url"
+    },
+    {
+      "url": "//git@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "//@example.invalid/upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "ssh:git@example.invalid:upstream.git",
+      "expected": "credentials-in-url"
+    },
+    {
+      "url": "//example.invalid/releases/units@1.0.kpar",
+      "expected": "ok"
+    },
+    {
+      "url": "example.invalid:releases/units@1.0.kpar",
+      "expected": "ok"
+    },
+    {
+      "url": "ssh:example.invalid/a@b:upstream.git",
+      "expected": "ok"
+    },
+    {
+      "url": "units@1.0.kpar",
+      "expected": "ok"
+    },
+    {
+      "url": "urn:units@1.0.kpar",
+      "expected": "ok"
     }
   ],
   "commits": [

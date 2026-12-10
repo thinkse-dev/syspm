@@ -109,6 +109,14 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   (`find_project_root`), and lists its `.sysml` and `.kerml` files in a stable
   order (`list_model_files`, or `scan_model_files` to carry on past unreadable
   directories).
+- Reads the shared resolution formats (`parse_json`, `read_document`) and
+  checks their values (`check_path`, `check_url`, `check_commit`,
+  `check_sha256`), following [specs/shared-formats.md](specs/shared-formats.md).
+- Uses **Unicode 18.0.0** for NFC and for unassigned code points, as
+  [specs/included-tree.md](specs/included-tree.md) section 3 requires an
+  implementation to document. The data comes from `unicode-normalization`
+  0.1.26 and `unicode-properties` 0.1.5. A test checks that both report this
+  version, so updating either crate means updating this line.
 
 New abstractions are added to `syspm-core` when a concrete command needs them,
 not in anticipation.

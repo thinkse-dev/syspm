@@ -12,7 +12,7 @@ the rules common to `project-sources-v1`, `project-lock-v1` and
 | `serialization` | 7, the exact text a writer produces                                        | 5     |
 | `documents`     | 3, 4 and 8, documents that must be read or rejected, with their error code | 54    |
 | `paths`         | 6, shared paths                                                            | 29    |
-| `urls`          | 6, repository and archive URLs                                             | 19    |
+| `urls`          | 6, repository and archive URLs                                             | 27    |
 | `commits`       | 6, Git commit ids                                                          | 9     |
 | `sha256`        | 6, the SHA-256 of a file                                                   | 8     |
 
