@@ -116,4 +116,5 @@ Validation follows KerML 1.0 section 10.3 and the 1.0 schema, which KerML 1.1 Be
 
 - Whether IRIs need normalization.
 - Which range grammar to support, and how prerelease versions are ordered. That only matters once there are ranges.
+- Whether an exact constraint should limit the size of each number, or its total length. For now a number may have any number of digits. A constraint is compared as text and never converted, so a long one can't overflow anything.
 - If a later KerML version adds an identifier that a project declares for itself, section 2 should be revisited.

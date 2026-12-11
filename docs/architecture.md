@@ -112,6 +112,12 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
 - Reads the shared resolution formats (`parse_json`, `read_document`) and
   checks their values (`check_path`, `check_url`, `check_commit`,
   `check_sha256`), following [specs/shared-formats.md](specs/shared-formats.md).
+- Reads and checks the sources file and provider-set descriptions
+  (`read_sources`, `read_provider_set`, and `read_sources_file` and
+  `read_provider_set_file` for a regular file), following
+  [specs/sources.md](specs/sources.md). It reports every error as a code and a
+  JSON Pointer. It also decides whether a constraint is exact
+  (`is_exact_constraint`). No command reads the sources file yet.
 - Uses **Unicode 18.0.0** for NFC and for unassigned code points, as
   [specs/included-tree.md](specs/included-tree.md) section 3 requires an
   implementation to document. The data comes from `unicode-normalization`
@@ -123,13 +129,13 @@ not in anticipation.
 
 ## Project files
 
-| File                    | Status                      | Owner                 | Purpose                                                                                                                           |
-| ----------------------- | --------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `.project.json`         | Standard, read              | User / modeling tools | Project identity and declared dependencies (`usage`)                                                                              |
-| `.meta.json`            | Standard, read              | Tools                 | Standard interchange metadata                                                                                                     |
-| `.project-sources.json` | **Specified, not yet read** | User                  | Shared resolution intent: which projects are roots, where each package comes from, and the selected standard-library provider set |
-| `.project-lock.json`    | **Specified, not yet read** | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
-| `syspm.toml`            | **Proposed, optional**      | User                  | syspm-specific settings only (for example cache settings). Must never duplicate or override what `.project.json` declares         |
+| File                    | Status                             | Owner                 | Purpose                                                                                                                           |
+| ----------------------- | ---------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `.project.json`         | Standard, read                     | User / modeling tools | Project identity and declared dependencies (`usage`)                                                                              |
+| `.meta.json`            | Standard, read                     | Tools                 | Standard interchange metadata                                                                                                     |
+| `.project-sources.json` | **Specified, read by the library** | User                  | Shared resolution intent: which projects are roots, where each package comes from, and the selected standard-library provider set |
+| `.project-lock.json`    | **Specified, not yet read**        | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
+| `syspm.toml`            | **Proposed, optional**             | User                  | syspm-specific settings only (for example cache settings). Must never duplicate or override what `.project.json` declares         |
 
 How `.project.json` and `.meta.json` are found, read and validated is
 specified in [specs/project-metadata.md](specs/project-metadata.md). What

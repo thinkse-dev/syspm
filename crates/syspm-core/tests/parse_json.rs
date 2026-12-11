@@ -523,3 +523,12 @@ fn allows_characters_next_to_noncharacters() {
         );
     }
 }
+
+#[test]
+fn as_str_gives_the_text_of_a_string_only() {
+    assert_eq!(parse(r#""a\u0062""#).unwrap().as_str(), Some("ab"));
+    assert_eq!(parse(r#""""#).unwrap().as_str(), Some(""));
+    for text in ["null", "true", "[]", "{}"] {
+        assert_eq!(parse(text).unwrap().as_str(), None, "{text}");
+    }
+}

@@ -33,8 +33,9 @@ validation findings; `install` and `update` are stubs that exit 1. The plan is i
   ([docs/specs/sources.md](docs/specs/sources.md)), and the lock file records
   its result ([docs/specs/lock.md](docs/specs/lock.md)). Both use documented,
   tool-neutral formats
-  ([docs/specs/shared-formats.md](docs/specs/shared-formats.md)). syspm reads
-  and writes none of these yet.
+  ([docs/specs/shared-formats.md](docs/specs/shared-formats.md)).
+  `syspm-core` reads the sources file, but no command uses it yet. Nothing
+  reads the lock file or `syspm.toml` yet.
 - Package identity is the usage IRI, versions are opaque strings, and only
   exact version constraints are supported
   ([docs/specs/package-identity.md](docs/specs/package-identity.md)).
