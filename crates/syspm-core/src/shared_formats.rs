@@ -147,6 +147,16 @@ pub enum JsonValue {
     Object(JsonObject),
 }
 
+impl JsonValue {
+    /// Returns the text of a string, or `None` for a value of another type.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            JsonValue::String(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
 /// The members of a JSON object, by name.
 ///
 /// Names are unique, since reading refuses a repeated name, and iterate in the order of their
@@ -336,7 +346,7 @@ pub fn check_url(url: &str) -> Result<(), ValueError> {
 
 /// Returns the scheme of `url` and the text after its `:`, if it has a scheme. A scheme is a
 /// letter, then letters, digits, `+`, `-` or `.`, before the first `:` (RFC 3986 section 3.1).
-fn url_scheme(url: &str) -> Option<(&str, &str)> {
+pub(crate) fn url_scheme(url: &str) -> Option<(&str, &str)> {
     let (scheme, rest) = url.split_once(':')?;
     let mut bytes = scheme.bytes();
     let first = bytes.next()?;
