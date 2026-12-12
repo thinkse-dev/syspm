@@ -1,0 +1,1529 @@
+//! Tests resolving a workspace's path bindings (docs/specs/sources.md section 6). They run the
+//! `resolution` group of tests/fixtures/lock/cases.json, each case built on the freshness base
+//! state, plus tests for what the vectors don't cover.
+
+mod common;
+
+use common::{freshness_base, patched, resolution_case, resolution_case_names, write_workspace};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use syspm_core::{
+    Binding, BindingOrigin, Closure, InvalidDocument, JsonLimits, Override, Package, PathKind,
+    ProviderSetSelection, ReadManifestError, Resolution, ResolveError, ResolvedOrigin, RootBinding,
+    Tree, Usage, UsageResult, UsedBy, read_sources_file, resolve,
+};
+use tempfile::TempDir;
+
+/// Cases that need something resolution doesn't have yet, each with the reason.
+const SKIPPED: &[(&str, &str)] = &[
+    ("provider-set-content-mismatch", "needs the content digest"),
+    ("unknown-revision", "needs Git"),
+    ("unknown-branch", "needs Git"),
+];
+
+/// Writes the workspace for resolution case `name` into a new temporary directory and resolves
+/// it. Returns the directory, the result and the code the case expects.
+fn resolve_case(name: &str) -> (TempDir, Result<Resolution, ResolveError>, String) {
+    let (state, expected) = resolution_case(name);
+    let dir = tempfile::tempdir().unwrap();
+    write_workspace(&state, dir.path());
+    let result = resolve(dir.path(), JsonLimits::default());
+    (dir, result, expected)
+}
+
+/// The sources file of the workspace at `dir`.
+fn sources_file(dir: &Path) -> PathBuf {
+    dir.join(".project-sources.json")
+}
+
+#[test]
+fn every_resolution_case_fails_with_its_code() {
+    let skipped: BTreeSet<&str> = SKIPPED.iter().map(|(name, _)| *name).collect();
+    for name in resolution_case_names() {
+        if skipped.contains(name.as_str()) {
+            continue;
+        }
+        let (_dir, result, expected) = resolve_case(&name);
+        let error = result.expect_err(&name);
+        assert_eq!(error.code(), expected, "{name}: {error:?}");
+    }
+}
+
+#[test]
+fn every_skipped_case_exists_and_is_skipped_once() {
+    let names = resolution_case_names();
+    let mut seen = BTreeSet::new();
+    for (name, _) in SKIPPED {
+        assert!(names.iter().any(|n| n == name), "no resolution case {name}");
+        assert!(seen.insert(name), "{name} is skipped twice");
+    }
+}
+
+#[test]
+fn the_harness_writes_a_valid_sources_file_for_every_later_step() {
+    for name in resolution_case_names() {
+        let (state, expected) = resolution_case(&name);
+        if expected == "invalid-sources" {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        write_workspace(&state, dir.path());
+        let read = read_sources_file(&sources_file(dir.path()), JsonLimits::default());
+        assert!(read.is_ok(), "{name}: {read:?}");
+    }
+}
+
+#[test]
+fn an_invalid_sources_file_is_named_with_its_errors_as_the_source() {
+    let (dir, result, _) = resolve_case("invalid-sources");
+    let error = result.unwrap_err();
+    let path = sources_file(dir.path());
+    assert!(
+        matches!(&error, ResolveError::InvalidSources { path: p, .. } if *p == path),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        format!("invalid sources file {}", path.display())
+    );
+    assert!(error.source().unwrap().is::<InvalidDocument>());
+}
+
+#[test]
+fn a_missing_sources_file_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    let path = sources_file(dir.path());
+    assert!(
+        matches!(&error, ResolveError::UnreadableSources { path: p, .. } if *p == path),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), "unreadable-sources");
+    assert_eq!(
+        error.to_string(),
+        format!("cannot read sources file {}", path.display())
+    );
+    let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_directory_in_place_of_the_sources_file_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(sources_file(dir.path())).unwrap();
+    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    assert!(
+        matches!(error, ResolveError::UnreadableSources { .. }),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), "unreadable-sources");
+    let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::InvalidInput);
+}
+
+// ---- Steps 2 and 3, beyond the vectors
+
+/// The path of the description the tests below select.
+const DESCRIPTION: &str = "providers/test.provider-set.json";
+
+/// The IRI of units-library in the freshness base state, at `vendor/units-library`, version
+/// `0.1.0`, with no usages.
+const UNITS: &str = "https://example.invalid/syspm-experiment/units-library.kpar";
+
+/// The SHA-256 of `bytes`, as 64 lowercase hexadecimal digits.
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// A provider-set entry for `iri`, at `origin` with `version`. Digests aren't compared yet, so
+/// any valid value will do.
+fn entry(iri: &str, origin: Value, version: &str) -> Value {
+    json!({
+        "digest": {
+            "algorithm": "sha256",
+            "format": "included-tree-v1",
+            "policy": "default-v1",
+            "value": "0".repeat(64),
+        },
+        "iri": iri,
+        "origin": origin,
+        "version": version,
+    })
+}
+
+/// A `provider-set-v1` description with `entries`.
+fn description_of(entries: &[Value]) -> String {
+    let set = json!({"format": "provider-set-v1", "name": "Test set", "provides": entries});
+    serde_json::to_string_pretty(&set).unwrap() + "\n"
+}
+
+/// A `provider-set-v1` description with one entry for units-library, at `origin` with `version`.
+fn description(origin: Value, version: &str) -> String {
+    description_of(&[entry(UNITS, origin, version)])
+}
+
+/// The freshness base state with `text` at [`DESCRIPTION`], selected by the workspace with
+/// `sha256`.
+fn selecting(text: &str, sha256: &str) -> Value {
+    let mut tree = serde_json::Map::new();
+    tree.insert(DESCRIPTION.to_owned(), Value::from(text));
+    let edits = json!({
+        "tree": tree,
+        "provider_set": {"path": DESCRIPTION, "sha256": sha256},
+    });
+    patched(&freshness_base(), &edits)
+}
+
+/// The freshness base state with `text` at [`DESCRIPTION`], selected with its own SHA-256.
+fn selecting_valid(text: &str) -> Value {
+    selecting(text, &sha256_hex(text.as_bytes()))
+}
+
+/// Writes `state` into a new temporary directory and resolves it with `limits`.
+fn resolve_state(state: &Value, limits: JsonLimits) -> (TempDir, Result<Resolution, ResolveError>) {
+    let dir = tempfile::tempdir().unwrap();
+    write_workspace(state, dir.path());
+    let result = resolve(dir.path(), limits);
+    (dir, result)
+}
+
+#[test]
+fn an_entry_whose_content_has_another_version_is_a_content_mismatch() {
+    let text = description(json!({"path": "vendor/units-library"}), "0.2.0");
+    let (dir, result) = resolve_state(&selecting_valid(&text), JsonLimits::default());
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "provider-set-content-mismatch");
+    match error {
+        ResolveError::ProviderSetContentMismatch {
+            path,
+            iri,
+            declared,
+            found,
+        } => {
+            assert_eq!(path, dir.path().join(DESCRIPTION));
+            assert_eq!(iri, UNITS);
+            assert_eq!(declared, "0.2.0");
+            assert_eq!(found, "0.1.0");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_directory_in_place_of_a_description_is_missing() {
+    let state = selecting("", &"0".repeat(64));
+    let dir = tempfile::tempdir().unwrap();
+    write_workspace(&state, dir.path());
+    let path = dir.path().join(DESCRIPTION);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    assert!(
+        matches!(&error, ResolveError::ProviderSetMissing { path: p, .. } if *p == path),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), "provider-set-missing");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "provider-set description {} is missing or not a regular file",
+            path.display()
+        )
+    );
+    let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::InvalidInput);
+}
+
+/// The path and IRI of a `provider-set-content-unavailable` error. Panics, showing `result`, if it
+/// is anything else.
+fn content_unavailable(result: Result<Resolution, ResolveError>) -> (PathBuf, String) {
+    match result {
+        Err(ResolveError::ProviderSetContentUnavailable { path, iri }) => (path, iri),
+        other => panic!("not provider-set-content-unavailable: {other:?}"),
+    }
+}
+
+#[test]
+fn an_entry_with_a_git_or_archive_origin_is_unavailable() {
+    let origins = [
+        json!({"git": {
+            "commit": "cc80556a19737542fbd7144be60dce1fd943e0ca",
+            "subdirectory": "libs/units-library",
+            "url": "https://example.invalid/upstream.git",
+        }}),
+        json!({"archive": {
+            "sha256": "0".repeat(64),
+            "url": "https://example.invalid/units-library.kpar",
+        }}),
+    ];
+    for origin in origins {
+        let text = description(origin.clone(), "0.1.0");
+        let (dir, result) = resolve_state(&selecting_valid(&text), JsonLimits::default());
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), "provider-set-content-unavailable", "{origin}");
+        let path = dir.path().join(DESCRIPTION);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "cannot obtain the content of {UNITS} in provider-set description {}",
+                path.display()
+            )
+        );
+        assert_eq!(content_unavailable(Err(error)), (path, UNITS.to_owned()));
+    }
+}
+
+#[test]
+fn an_entry_whose_path_holds_no_project_is_unavailable() {
+    let text = description(json!({"path": "vendor/no-such-library"}), "0.1.0");
+    let (dir, result) = resolve_state(&selecting_valid(&text), JsonLimits::default());
+    let expected = (dir.path().join(DESCRIPTION), UNITS.to_owned());
+    assert_eq!(content_unavailable(result), expected);
+}
+
+#[test]
+fn an_entry_whose_manifest_is_invalid_is_invalid_content() {
+    let text = description(json!({"path": "vendor/units-library"}), "0.1.0");
+    let edits = json!({"tree": {"vendor/units-library/.project.json": "not JSON\n"}});
+    let state = patched(&selecting_valid(&text), &edits);
+    let (dir, result) = resolve_state(&state, JsonLimits::default());
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "provider-set-content-invalid");
+    let description = dir.path().join(DESCRIPTION);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "invalid project manifest for {UNITS} in provider-set description {}",
+            description.display()
+        )
+    );
+    assert!(error.source().unwrap().is::<ReadManifestError>());
+    match error {
+        ResolveError::ProviderSetContentInvalid { path, iri, .. } => {
+            assert_eq!(path, description);
+            assert_eq!(iri, UNITS);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_description_that_cannot_be_read_is_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let text = description(json!({"path": "vendor/units-library"}), "0.1.0");
+    let dir = tempfile::tempdir().unwrap();
+    write_workspace(&selecting_valid(&text), dir.path());
+    let path = dir.path().join(DESCRIPTION);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&path).is_ok() {
+        return; // Running as root: permissions are not enforced.
+    }
+    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    assert!(
+        matches!(&error, ResolveError::UnreadableProviderSet { path: p, .. } if *p == path),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), "unreadable-provider-set");
+    let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::PermissionDenied);
+}
+
+/// A description over `maxJsonBytes` is refused for its size, whatever SHA-256 is selected. Only
+/// part of it is read, so it isn't hashed. This is an assumption; see `read_description`.
+#[test]
+fn a_description_too_big_is_invalid_whatever_its_selected_sha256() {
+    let text = description(json!({"path": "vendor/units-library"}), "0.1.0") + &" ".repeat(4096);
+    for sha256 in [sha256_hex(text.as_bytes()), "0".repeat(64)] {
+        let state = selecting(&text, &sha256);
+        let dir = tempfile::tempdir().unwrap();
+        write_workspace(&state, dir.path());
+        // The sources file must fit, so the limit is set to its size. The description is larger.
+        let sources = fs::metadata(sources_file(dir.path())).unwrap().len();
+        let limits = JsonLimits {
+            max_bytes: usize::try_from(sources).unwrap(),
+            ..JsonLimits::default()
+        };
+        assert!(text.len() > limits.max_bytes);
+        let error = resolve(dir.path(), limits).unwrap_err();
+        let ResolveError::InvalidProviderSet { source, .. } = &error else {
+            panic!("{sha256}: {error:?}");
+        };
+        let codes: Vec<&str> = source.errors().iter().map(|e| e.code.code()).collect();
+        assert_eq!(codes, ["resource-limit:maxJsonBytes"], "{sha256}");
+    }
+}
+
+// ---- Step 4, beyond the vectors
+
+/// A second root for the tests below. It is component-library's directory, which holds a
+/// project.
+const SECOND_ROOT: &str = "libs/component-library";
+
+/// An IRI that nothing in the freshness base state uses.
+const UNUSED: &str = "https://example.invalid/syspm-experiment/unused-library.kpar";
+
+/// A description that provides units-library from its directory in the freshness base state.
+fn units_set() -> String {
+    description(json!({"path": "vendor/units-library"}), "0.1.0")
+}
+
+/// The freshness base state, whose workspace selects [`units_set`], with `edits` applied.
+fn providing_units(edits: &Value) -> Value {
+    patched(&selecting_valid(&units_set()), edits)
+}
+
+/// The selection of [`DESCRIPTION`] holding `text`, with its own SHA-256.
+fn selection_of(text: &str) -> Value {
+    json!({"path": DESCRIPTION, "sha256": sha256_hex(text.as_bytes())})
+}
+
+/// A captured binding of `iri` to units-library's directory. It is a workspace binding, or a
+/// root binding of `root` if one is given.
+fn units_directory_binding(iri: &str, root: Option<&str>) -> Value {
+    let mut binding =
+        json!({"iri": iri, "kind": "captured", "origin": {"path": "vendor/units-library"}});
+    if let Some(root) = root {
+        binding["root"] = Value::from(root);
+    }
+    binding
+}
+
+/// The freshness base state's workspace bindings, without units-library's.
+fn bindings_without_units() -> Value {
+    let base = freshness_base();
+    let kept: Vec<Value> = base["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["iri"] != UNITS)
+        .cloned()
+        .collect();
+    Value::from(kept)
+}
+
+/// The root and IRI of an `ambiguous-iri` error. Panics, showing `result`, if it is anything
+/// else.
+fn ambiguity(result: Result<Resolution, ResolveError>) -> (String, String) {
+    match result {
+        Err(ResolveError::AmbiguousIri { root, iri, .. }) => (root, iri),
+        other => panic!("not ambiguous-iri: {other:?}"),
+    }
+}
+
+/// Whether `result` is an `ambiguous-iri` error.
+fn is_ambiguous(result: &Result<Resolution, ResolveError>) -> bool {
+    matches!(result, Err(ResolveError::AmbiguousIri { .. }))
+}
+
+#[test]
+fn an_ambiguous_iri_names_the_root_the_iri_and_the_description() {
+    let (dir, result) = resolve_state(&providing_units(&json!({})), JsonLimits::default());
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "ambiguous-iri");
+    let description = dir.path().join(DESCRIPTION);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{UNITS} is bound, and also provided by {} for root .",
+            description.display()
+        )
+    );
+    match error {
+        ResolveError::AmbiguousIri { root, iri, path } => {
+            assert_eq!(root, ".");
+            assert_eq!(iri, UNITS);
+            assert_eq!(path, description);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_root_binding_for_a_provided_iri_is_ambiguous() {
+    let state = providing_units(&json!({
+        "bindings": bindings_without_units(),
+        "root_bindings": [units_directory_binding(UNITS, Some("."))],
+    }));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    assert_eq!(ambiguity(result), (".".to_owned(), UNITS.to_owned()));
+}
+
+/// Root `.` binds units-library and selects no set. The second root selects the set and binds
+/// nothing of its own. Neither root sees both.
+#[test]
+fn a_root_binding_of_another_root_is_not_ambiguous() {
+    let state = providing_units(&json!({
+        "roots": [".", SECOND_ROOT],
+        "bindings": bindings_without_units(),
+        "root_bindings": [units_directory_binding(UNITS, Some("."))],
+        "provider_set": null,
+        "root_provider_sets": [{"root": SECOND_ROOT, "providerSet": selection_of(&units_set())}],
+    }));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    assert!(!is_ambiguous(&result), "{result:?}");
+}
+
+/// The workspace selects the set and binds units-library, and root `.` selects no set.
+#[test]
+fn a_null_root_selection_keeps_the_workspace_set_out_of_its_root() {
+    let state = providing_units(&json!({
+        "root_provider_sets": [{"root": ".", "providerSet": null}],
+    }));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    assert!(!is_ambiguous(&result), "{result:?}");
+}
+
+/// Both roots see the workspace binding and the workspace set. The file lists the roots out of
+/// order, and the reader keeps that order, so `.` is only reported first if they are sorted.
+#[test]
+fn the_first_ambiguous_root_in_utf8_order_is_reported() {
+    let state = providing_units(&json!({"roots": [SECOND_ROOT, "."]}));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    assert_eq!(ambiguity(result), (".".to_owned(), UNITS.to_owned()));
+}
+
+/// The set provides units-library, which isn't bound, and [`UNUSED`], which is bound but used by
+/// nothing.
+#[test]
+fn a_bound_and_provided_iri_is_ambiguous_when_nothing_uses_it() {
+    let origin = json!({"path": "vendor/units-library"});
+    let text = description_of(&[
+        entry(UNITS, origin.clone(), "0.1.0"),
+        entry(UNUSED, origin, "0.1.0"),
+    ]);
+    let mut bindings = bindings_without_units();
+    bindings
+        .as_array_mut()
+        .unwrap()
+        .push(units_directory_binding(UNUSED, None));
+    let state = patched(&selecting_valid(&text), &json!({"bindings": bindings}));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    assert_eq!(ambiguity(result), (".".to_owned(), UNUSED.to_owned()));
+}
+
+// ---- Step 5, the walk, beyond the vectors
+
+/// The IRI of component-library in the freshness base state. It is a live package at
+/// `libs/component-library`, used by root `.`, and it uses units-library.
+const COMPONENT: &str = "https://example.invalid/syspm-experiment/component-library.kpar";
+
+/// The IRI of gauge-library in the freshness base state. It has a Git binding and is used by
+/// root `.`. Its content is stored, so the harness binds it to that content as a captured path
+/// instead.
+const GAUGE: &str = "https://example.invalid/syspm-experiment/gauge-library.kpar";
+
+/// The freshness base state's workspace bindings, keeping only those for `iris`.
+fn bindings_only(iris: &[&str]) -> Value {
+    let base = freshness_base();
+    let kept: Vec<Value> = base["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| iris.iter().any(|iri| b["iri"] == *iri))
+        .cloned()
+        .collect();
+    Value::from(kept)
+}
+
+/// The freshness base state's workspace bindings, with the one for `iri` replaced by `binding`.
+fn rebinding(iri: &str, binding: Value) -> Value {
+    let base = freshness_base();
+    let replaced: Vec<Value> = base["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            if b["iri"] == iri {
+                binding.clone()
+            } else {
+                b.clone()
+            }
+        })
+        .collect();
+    Value::from(replaced)
+}
+
+/// Applies `edits` to the freshness base state, then writes and resolves it with the default
+/// limits.
+fn resolve_edited(edits: &Value) -> (TempDir, Result<Resolution, ResolveError>) {
+    resolve_state(&patched(&freshness_base(), edits), JsonLimits::default())
+}
+
+/// The root and IRI of an `unbound-iri` error. Panics, showing `result`, if it is anything else.
+fn unbound(result: Result<Resolution, ResolveError>) -> (String, String) {
+    match result {
+        Err(ResolveError::UnboundIri { root, iri }) => (root, iri),
+        other => panic!("not unbound-iri: {other:?}"),
+    }
+}
+
+/// The root and IRI of an `unavailable-origin` error. Panics, showing `result`, if it is anything
+/// else.
+fn unavailable(result: Result<Resolution, ResolveError>) -> (String, String) {
+    match result {
+        Err(ResolveError::UnavailableOrigin { root, iri }) => (root, iri),
+        other => panic!("not unavailable-origin: {other:?}"),
+    }
+}
+
+#[test]
+fn the_base_state_resolves() {
+    let (_dir, result) = resolve_state(&freshness_base(), JsonLimits::default());
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn an_unbound_iri_names_the_root_and_the_iri() {
+    let (_dir, result, _) = resolve_case("unbound-iri");
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "unbound-iri");
+    assert_eq!(
+        error.to_string(),
+        format!("{GAUGE}, reached from root ., has no binding and no provider-set entry")
+    );
+    assert_eq!(unbound(Err(error)), (".".to_owned(), GAUGE.to_owned()));
+}
+
+#[test]
+fn a_missing_live_package_names_the_root_the_iri_and_the_directory() {
+    let (dir, result, _) = resolve_case("live-package-missing");
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "live-package-missing");
+    let directory = dir.path().join("libs/component-library");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{}, the live binding of {COMPONENT} for root ., holds no project",
+            directory.display()
+        )
+    );
+    match error {
+        ResolveError::LivePackageMissing { root, iri, path } => {
+            assert_eq!(root, ".");
+            assert_eq!(iri, COMPONENT);
+            assert_eq!(path, directory);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Root `.` uses component-library, then gauge-library, and component-library uses
+/// units-library. With only component-library bound, a first-in, first-out walk reaches
+/// gauge-library before units-library, whereas depth first would reach units-library first. With
+/// nothing bound, it reaches component-library first, whereas last in, first out would reach
+/// gauge-library.
+#[test]
+fn the_walk_is_breadth_first_in_usage_order() {
+    let (_dir, result) = resolve_edited(&json!({"bindings": bindings_only(&[COMPONENT])}));
+    assert_eq!(unbound(result), (".".to_owned(), GAUGE.to_owned()));
+    let (_dir, result) = resolve_edited(&json!({"bindings": []}));
+    assert_eq!(unbound(result), (".".to_owned(), COMPONENT.to_owned()));
+}
+
+/// Root `.` reaches gauge-library, which is unbound, and the second root (component-library)
+/// reaches units-library, also unbound. The file lists the roots out of order, so `.` is only
+/// reported first if they are sorted.
+#[test]
+fn roots_are_walked_in_utf8_order() {
+    let (_dir, result) = resolve_edited(&json!({
+        "roots": [SECOND_ROOT, "."],
+        "bindings": bindings_only(&[COMPONENT]),
+    }));
+    assert_eq!(unbound(result), (".".to_owned(), GAUGE.to_owned()));
+}
+
+#[test]
+fn a_git_binding_is_unavailable() {
+    // With no stored content, the harness keeps the Git binding.
+    let (_dir, result) = resolve_edited(&json!({"objects": {GAUGE: null}}));
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "unavailable-origin");
+    assert_eq!(
+        error.to_string(),
+        format!("cannot obtain the content of {GAUGE}, reached from root .")
+    );
+    assert_eq!(unavailable(Err(error)), (".".to_owned(), GAUGE.to_owned()));
+}
+
+#[test]
+fn an_archive_binding_is_unavailable() {
+    let archive = json!({
+        "iri": GAUGE,
+        "origin": {"archive": {
+            "sha256": "0".repeat(64),
+            "url": "https://example.invalid/gauge-library.kpar",
+        }},
+    });
+    let (_dir, result) = resolve_edited(&json!({"bindings": rebinding(GAUGE, archive)}));
+    assert_eq!(unavailable(result), (".".to_owned(), GAUGE.to_owned()));
+}
+
+#[test]
+fn a_captured_path_binding_with_no_project_is_unavailable() {
+    let binding =
+        json!({"iri": UNITS, "kind": "captured", "origin": {"path": "vendor/no-such-library"}});
+    let (_dir, result) = resolve_edited(&json!({"bindings": rebinding(UNITS, binding)}));
+    assert_eq!(unavailable(result), (".".to_owned(), UNITS.to_owned()));
+}
+
+#[test]
+fn a_package_with_an_invalid_manifest_names_the_root_and_the_iri() {
+    let packages = [
+        ("libs/component-library/.project.json", COMPONENT),
+        ("vendor/units-library/.project.json", UNITS),
+    ];
+    for (manifest, expected) in packages {
+        let (_dir, result) = resolve_edited(&json!({"tree": {manifest: "not JSON\n"}}));
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), "invalid-package-manifest", "{manifest}");
+        assert_eq!(
+            error.to_string(),
+            format!("invalid project manifest for {expected}, reached from root .")
+        );
+        assert!(error.source().unwrap().is::<ReadManifestError>());
+        match error {
+            ResolveError::InvalidPackageManifest { root, iri, .. } => {
+                assert_eq!(root, ".");
+                assert_eq!(iri, expected);
+            }
+            other => panic!("{manifest}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_root_with_no_manifest_or_an_invalid_one_is_an_invalid_root_manifest() {
+    for manifest in [Value::Null, Value::from("not JSON\n")] {
+        let (_dir, result) = resolve_edited(&json!({"tree": {".project.json": manifest}}));
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, ResolveError::InvalidRootManifest { root, .. } if root == "."),
+            "{manifest}: {error:?}"
+        );
+        assert_eq!(error.code(), "invalid-root-manifest");
+        assert_eq!(error.to_string(), "invalid project manifest for root .");
+        assert!(error.source().unwrap().is::<ReadManifestError>());
+    }
+}
+
+/// A live binding to a directory with no project would be `live-package-missing`, but nothing
+/// uses its IRI, so it is never read.
+#[test]
+fn a_binding_nothing_reaches_is_never_read() {
+    let mut bindings = freshness_base()["bindings"].clone();
+    bindings.as_array_mut().unwrap().push(json!({
+        "iri": UNUSED,
+        "kind": "live",
+        "origin": {"path": "libs/no-such-library"},
+    }));
+    let (_dir, result) = resolve_edited(&json!({"bindings": bindings}));
+    assert!(result.is_ok(), "{result:?}");
+}
+
+/// units-library comes from the provider set and has no binding.
+#[test]
+fn a_provided_iri_needs_no_binding() {
+    let state = providing_units(&json!({"bindings": bindings_without_units()}));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    assert!(result.is_ok(), "{result:?}");
+}
+
+// ---- Step 6, results, beyond the vectors
+
+/// A `.project.json` for a state's `tree`, with `name`, `version` and `usages`. Each usage is a
+/// resource and an optional constraint.
+fn manifest(name: &str, version: &str, usages: &[(&str, Option<&str>)]) -> Value {
+    let usage: Vec<Value> = usages
+        .iter()
+        .map(|(resource, constraint)| match constraint {
+            Some(c) => json!({"resource": resource, "versionConstraint": c}),
+            None => json!({"resource": resource}),
+        })
+        .collect();
+    json!({"json": {"name": name, "version": version, "usage": usage}})
+}
+
+/// Edits giving root `.` the usages `usages`.
+fn root_using(usages: &[(&str, Option<&str>)]) -> Value {
+    json!({"tree": {".project.json": manifest("vehicle-model", "0.1.0", usages)}})
+}
+
+/// The base usages of root `.`, with gauge-library at `constraint`.
+fn root_using_gauge_at(constraint: &str) -> Value {
+    root_using(&[(COMPONENT, Some("0.1.0")), (GAUGE, Some(constraint))])
+}
+
+/// An override in the sources file's shape.
+fn override_json(used_by: &str, iri: &str, constraint: &str, accept: &str) -> Value {
+    json!({
+        "usedBy": used_by,
+        "iri": iri,
+        "constraint": constraint,
+        "accept": accept,
+        "reason": "Testing",
+    })
+}
+
+/// The override that [`override_json`] writes, as the reader returns it.
+fn override_of(used_by: UsedBy, iri: &str, constraint: &str, accept: &str) -> Override {
+    Override {
+        used_by,
+        iri: iri.to_owned(),
+        constraint: constraint.to_owned(),
+        accept: accept.to_owned(),
+        reason: "Testing".to_owned(),
+    }
+}
+
+/// A usage of `resource` at `constraint`, with `result`.
+fn usage(resource: &str, constraint: Option<&str>, result: UsageResult) -> Usage {
+    Usage {
+        resource: resource.to_owned(),
+        version_constraint: constraint.map(str::to_owned),
+        result,
+    }
+}
+
+/// A path binding of `iri` to `path`, as the reader returns it.
+fn path_binding(iri: &str, path: &str, kind: PathKind) -> Binding {
+    Binding {
+        iri: iri.to_owned(),
+        origin: BindingOrigin::Path {
+            path: path.to_owned(),
+            kind,
+        },
+    }
+}
+
+/// A captured package at the workspace path `path`, with `version` and `usages`.
+fn captured(path: &str, version: &str, usages: Vec<Usage>) -> Package {
+    Package::Captured {
+        origin: ResolvedOrigin::Path(path.to_owned()),
+        version: version.to_owned(),
+        usages,
+    }
+}
+
+/// The closures of a resolution that must succeed.
+fn closures(result: Result<Resolution, ResolveError>) -> BTreeMap<String, Closure> {
+    match result {
+        Ok(resolution) => resolution.closures,
+        Err(error) => panic!("resolution failed: {error:?}"),
+    }
+}
+
+/// The closure of root `.` after resolving the base state with `edits`. The resolution must
+/// succeed.
+fn root_closure(edits: &Value) -> Closure {
+    let (_dir, result) = resolve_edited(edits);
+    closures(result).remove(".").unwrap()
+}
+
+/// The fields of a `version-mismatch` error: root, owner, IRI, constraint and bound version.
+fn mismatch(result: Result<Resolution, ResolveError>) -> [String; 5] {
+    match result {
+        Err(ResolveError::VersionMismatch {
+            root,
+            owner,
+            iri,
+            constraint,
+            bound,
+        }) => [root, owner, iri, constraint, bound],
+        other => panic!("not version-mismatch: {other:?}"),
+    }
+}
+
+/// The text of each of `items`, for comparing with a mismatch's fields.
+fn strings<const N: usize>(items: [&str; N]) -> [String; N] {
+    items.map(str::to_owned)
+}
+
+#[test]
+fn the_base_state_resolves_to_its_closure() {
+    let (_dir, result) = resolve_state(&freshness_base(), JsonLimits::default());
+    let closures = closures(result);
+    assert_eq!(closures.keys().collect::<Vec<_>>(), ["."]);
+
+    let satisfied = |iri| usage(iri, Some("0.1.0"), UsageResult::Satisfied);
+    let trees = BTreeMap::from([
+        (
+            ".".to_owned(),
+            Tree {
+                usages: vec![satisfied(COMPONENT), satisfied(GAUGE)],
+                version: None,
+            },
+        ),
+        (
+            "libs/component-library".to_owned(),
+            Tree {
+                usages: vec![satisfied(UNITS)],
+                version: Some("0.1.0".to_owned()),
+            },
+        ),
+    ]);
+    let packages = BTreeMap::from([
+        (
+            COMPONENT.to_owned(),
+            Package::Live {
+                path: "libs/component-library".to_owned(),
+            },
+        ),
+        // The harness binds gauge-library to its stored content (see `write_workspace`).
+        (
+            GAUGE.to_owned(),
+            captured("objects/gauge-library", "0.1.0", vec![]),
+        ),
+        (
+            UNITS.to_owned(),
+            captured("vendor/units-library", "0.1.0", vec![]),
+        ),
+    ]);
+    let expected = Closure {
+        trees,
+        packages,
+        bindings: vec![
+            path_binding(COMPONENT, "libs/component-library", PathKind::Live),
+            path_binding(GAUGE, "objects/gauge-library", PathKind::Captured),
+            path_binding(UNITS, "vendor/units-library", PathKind::Captured),
+        ],
+        overrides: vec![],
+        provider_set: Some(ProviderSetSelection {
+            path: "providers/example-set-a.provider-set.json".to_owned(),
+            sha256: "3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d".to_owned(),
+        }),
+    };
+    assert_eq!(closures["."], expected);
+}
+
+/// gauge-library's stored content declares `0.1.0+b`. The exact rule rejects that as a
+/// constraint because of its build metadata, so even the identical string is unsupported.
+#[test]
+fn each_constraint_gets_its_result() {
+    let mut edits = root_using(&[
+        (COMPONENT, None),
+        (GAUGE, Some("^0.1.0")),
+        (GAUGE, Some("")),
+        (GAUGE, Some("0.1.0+b")),
+        (UNITS, Some("0.1.0")),
+    ]);
+    edits["objects"] = json!({GAUGE: {".project.json": manifest("gauge-library", "0.1.0+b", &[])}});
+    let closure = root_closure(&edits);
+    let expected = vec![
+        usage(COMPONENT, None, UsageResult::Unconstrained),
+        usage(GAUGE, Some("^0.1.0"), UsageResult::Unsupported),
+        usage(GAUGE, Some(""), UsageResult::Unsupported),
+        usage(GAUGE, Some("0.1.0+b"), UsageResult::Unsupported),
+        usage(UNITS, Some("0.1.0"), UsageResult::Satisfied),
+    ];
+    assert_eq!(closure.trees["."].usages, expected);
+}
+
+#[test]
+fn an_override_by_the_root_makes_its_mismatch_overridden() {
+    let mut edits = root_using_gauge_at("0.2.0");
+    edits["overrides"] = json!([override_json(".", GAUGE, "0.2.0", "0.1.0")]);
+    let closure = root_closure(&edits);
+    assert_eq!(
+        closure.trees["."].usages[1],
+        usage(GAUGE, Some("0.2.0"), UsageResult::Overridden)
+    );
+    let applied = override_of(UsedBy::Root(".".to_owned()), GAUGE, "0.2.0", "0.1.0");
+    assert_eq!(closure.overrides, [applied]);
+}
+
+/// component-library, a live package, uses units-library at `0.2.0`, but `0.1.0` is bound.
+#[test]
+fn an_override_by_a_live_package_applies_to_its_tree() {
+    let edits = json!({
+        "tree": {
+            "libs/component-library/.project.json":
+                manifest("component-library", "0.1.0", &[(UNITS, Some("0.2.0"))]),
+        },
+        "overrides": [override_json(COMPONENT, UNITS, "0.2.0", "0.1.0")],
+    });
+    let closure = root_closure(&edits);
+    assert_eq!(
+        closure.trees["libs/component-library"].usages,
+        [usage(UNITS, Some("0.2.0"), UsageResult::Overridden)]
+    );
+}
+
+/// units-library, a captured package, uses gauge-library at `0.2.0`, but `0.1.0` is bound.
+#[test]
+fn an_override_by_a_captured_package_applies_to_its_usages() {
+    let edits = json!({
+        "tree": {
+            "vendor/units-library/.project.json":
+                manifest("units-library", "0.1.0", &[(GAUGE, Some("0.2.0"))]),
+        },
+        "overrides": [override_json(UNITS, GAUGE, "0.2.0", "0.1.0")],
+    });
+    let closure = root_closure(&edits);
+    let usages = vec![usage(GAUGE, Some("0.2.0"), UsageResult::Overridden)];
+    assert_eq!(
+        closure.packages[UNITS],
+        captured("vendor/units-library", "0.1.0", usages)
+    );
+}
+
+/// Root `.` uses gauge-library at `0.2.0`, with `0.1.0` bound. Each override differs in just one
+/// part from the one that would apply.
+#[test]
+fn an_override_that_differs_in_any_part_leaves_the_mismatch() {
+    let overrides = [
+        override_json(COMPONENT, GAUGE, "0.2.0", "0.1.0"), // another owner
+        override_json(".", UNITS, "0.2.0", "0.1.0"),       // another IRI
+        override_json(".", GAUGE, "0.3.0", "0.1.0"),       // another constraint
+        override_json(".", GAUGE, "0.2.0", "0.9.0"),       // another accepted version
+    ];
+    for entry in overrides {
+        let mut edits = root_using_gauge_at("0.2.0");
+        edits["overrides"] = json!([entry]);
+        let (_dir, result) = resolve_edited(&edits);
+        let [.., iri, _, _] = mismatch(result);
+        assert_eq!(iri, GAUGE, "{entry}");
+    }
+}
+
+/// The second root is component-library's directory. In its own closure the tree belongs to that
+/// root, but in the closure of `.` it belongs to the live package component-library. So each
+/// closure needs its own override, and records only that one.
+#[test]
+fn a_tree_is_owned_by_its_root_in_its_closure_and_by_its_package_in_others() {
+    let by_component = override_json(COMPONENT, UNITS, "0.2.0", "0.1.0");
+    let by_root = override_json(SECOND_ROOT, UNITS, "0.2.0", "0.1.0");
+    let edits = json!({
+        "roots": [".", SECOND_ROOT],
+        "tree": {
+            "libs/component-library/.project.json":
+                manifest("component-library", "0.1.0", &[(UNITS, Some("0.2.0"))]),
+        },
+        "overrides": [by_component, by_root],
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    let closures = closures(result);
+
+    let overridden = [usage(UNITS, Some("0.2.0"), UsageResult::Overridden)];
+    for root in [".", SECOND_ROOT] {
+        assert_eq!(
+            closures[root].trees[SECOND_ROOT].usages, overridden,
+            "{root}"
+        );
+    }
+    let component = UsedBy::Package(COMPONENT.to_owned());
+    assert_eq!(
+        closures["."].overrides,
+        [override_of(component, UNITS, "0.2.0", "0.1.0")]
+    );
+    let root = UsedBy::Root(SECOND_ROOT.to_owned());
+    assert_eq!(
+        closures[SECOND_ROOT].overrides,
+        [override_of(root, UNITS, "0.2.0", "0.1.0")]
+    );
+    assert_eq!(closures[SECOND_ROOT].trees[SECOND_ROOT].version, None);
+}
+
+/// units-library comes from the provider set at `0.1.0` and has no binding, so `bindings`
+/// doesn't record it.
+#[test]
+fn a_provided_package_is_bound_at_its_entry_version_and_records_no_binding() {
+    let state = providing_units(&json!({"bindings": bindings_without_units()}));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let closure = closures(result).remove(".").unwrap();
+    assert_eq!(
+        closure.trees["libs/component-library"].usages,
+        [usage(UNITS, Some("0.1.0"), UsageResult::Satisfied)]
+    );
+    assert!(matches!(closure.packages[UNITS], Package::Provided { .. }));
+    let bound: Vec<&str> = closure.bindings.iter().map(|b| b.iri.as_str()).collect();
+    assert_eq!(bound, [COMPONENT, GAUGE]);
+}
+
+/// units-library is bound by a root binding of `.`, and [`UNUSED`] by a workspace binding that
+/// nothing uses.
+#[test]
+fn bindings_record_each_used_effective_binding_without_its_root() {
+    let mut bindings = bindings_without_units();
+    bindings
+        .as_array_mut()
+        .unwrap()
+        .push(units_directory_binding(UNUSED, None));
+    let edits = json!({
+        "bindings": bindings,
+        "root_bindings": [units_directory_binding(UNITS, Some("."))],
+    });
+    let closure = root_closure(&edits);
+    assert_eq!(
+        closure.bindings,
+        [
+            path_binding(COMPONENT, "libs/component-library", PathKind::Live),
+            path_binding(GAUGE, "objects/gauge-library", PathKind::Captured),
+            path_binding(UNITS, "vendor/units-library", PathKind::Captured),
+        ]
+    );
+}
+
+/// The workspace selects example-set-a, and the second root selects nothing.
+#[test]
+fn provider_set_is_each_roots_effective_selection() {
+    let edits = json!({
+        "roots": [".", SECOND_ROOT],
+        "root_provider_sets": [{"root": SECOND_ROOT, "providerSet": null}],
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    let closures = closures(result);
+    let workspace: ProviderSetSelection = {
+        let base = freshness_base();
+        ProviderSetSelection {
+            path: base["provider_set"]["path"].as_str().unwrap().to_owned(),
+            sha256: base["provider_set"]["sha256"].as_str().unwrap().to_owned(),
+        }
+    };
+    assert_eq!(closures["."].provider_set, Some(workspace));
+    assert_eq!(closures[SECOND_ROOT].provider_set, None);
+}
+
+#[test]
+fn a_version_mismatch_names_the_root_the_list_the_iri_and_both_versions() {
+    let (_dir, result, _) = resolve_case("version-mismatch");
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "version-mismatch");
+    assert_eq!(
+        error.to_string(),
+        format!(". uses {GAUGE} at 0.2.0, and root . binds 0.1.0")
+    );
+    assert_eq!(
+        mismatch(Err(error)),
+        strings([".", ".", GAUGE, "0.2.0", "0.1.0"])
+    );
+}
+
+/// Both roots have a mismatch. The file lists them out of order, so `.` is only reported if
+/// they are sorted.
+#[test]
+fn the_first_mismatch_is_in_the_first_root_in_utf8_order() {
+    let mut edits = root_using_gauge_at("0.2.0");
+    edits["roots"] = json!(["apps/test-rig", "."]);
+    edits["tree"]["apps/test-rig/.project.json"] =
+        manifest("test-rig", "0.1.0", &[(GAUGE, Some("0.3.0"))]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        mismatch(result),
+        strings([".", ".", GAUGE, "0.2.0", "0.1.0"])
+    );
+}
+
+/// component-library's tree and the captured units-library both have a mismatch. Trees are
+/// checked first, in path order, then captured packages in IRI order. That order is an
+/// assumption, since the specification only orders the steps and the roots.
+#[test]
+fn within_a_root_trees_are_checked_before_captured_packages() {
+    let edits = json!({
+        "tree": {
+            "libs/component-library/.project.json":
+                manifest("component-library", "0.1.0", &[(UNITS, Some("0.2.0"))]),
+            "vendor/units-library/.project.json":
+                manifest("units-library", "0.1.0", &[(GAUGE, Some("0.2.0"))]),
+        },
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        mismatch(result),
+        strings([".", "libs/component-library", UNITS, "0.2.0", "0.1.0"])
+    );
+}
+
+/// An override by root `.` only covers the root's own tree. It doesn't cover the tree of the live
+/// package component-library or the usages of the captured units-library, since each of those
+/// belongs to that package's IRI.
+#[test]
+fn an_override_by_the_root_does_not_reach_other_usage_lists() {
+    // Each entry is the directory whose manifest changes, the IRI it then uses at `0.2.0`, and
+    // the owner of its usage list, which the mismatch reports.
+    let lists = [
+        ("libs/component-library", UNITS, "libs/component-library"),
+        ("vendor/units-library", GAUGE, UNITS),
+    ];
+    for (directory, iri, owner) in lists {
+        let mut tree = serde_json::Map::new();
+        tree.insert(
+            format!("{directory}/.project.json"),
+            manifest(directory, "0.1.0", &[(iri, Some("0.2.0"))]),
+        );
+        let edits = json!({
+            "tree": tree,
+            "overrides": [override_json(".", iri, "0.2.0", "0.1.0")],
+        });
+        let (_dir, result) = resolve_edited(&edits);
+        let [_, reported, ..] = mismatch(result);
+        assert_eq!(reported, owner, "{directory}");
+    }
+}
+
+// ---- Step 7, cycles, beyond the vectors
+
+/// An IRI for a library the freshness base state doesn't have, at [`METER_DIRECTORY`].
+const METER: &str = "https://example.invalid/syspm-experiment/meter-library.kpar";
+
+/// The directory of [`METER`] in the tests below.
+const METER_DIRECTORY: &str = "vendor/meter-library";
+
+/// The root and packages of a `package-cycle` error. Panics, showing `result`, if it is anything
+/// else.
+fn cycle(result: Result<Resolution, ResolveError>) -> (String, Vec<String>) {
+    match result {
+        Err(ResolveError::PackageCycle { root, packages }) => (root, packages),
+        other => panic!("not package-cycle: {other:?}"),
+    }
+}
+
+/// The text of each of `items`, as a list, for comparing with a cycle's packages.
+fn owned(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+/// Edits giving units-library the usages `usages`, each without a constraint.
+fn units_using(usages: &[&str]) -> Value {
+    let usages: Vec<(&str, Option<&str>)> = usages.iter().map(|iri| (*iri, None)).collect();
+    json!({
+        "tree": {
+            "vendor/units-library/.project.json": manifest("units-library", "0.1.0", &usages),
+        },
+    })
+}
+
+/// The stored gauge-library, which the harness binds as a captured path, using
+/// `usages`, each without a constraint.
+fn gauge_using(usages: &[&str]) -> Value {
+    let usages: Vec<(&str, Option<&str>)> = usages.iter().map(|iri| (*iri, None)).collect();
+    json!({GAUGE: {".project.json": manifest("gauge-library", "0.1.0", &usages)}})
+}
+
+/// units-library uses component-library at `0.1.0`, and component-library uses units-library.
+#[test]
+fn a_package_cycle_names_the_root_and_every_package_on_it() {
+    let (_dir, result, _) = resolve_case("package-cycle");
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "package-cycle");
+    assert_eq!(
+        error.to_string(),
+        format!("packages {COMPONENT}, {UNITS} of root . form a cycle")
+    );
+    assert_eq!(
+        cycle(Err(error)),
+        (".".to_owned(), owned(&[COMPONENT, UNITS]))
+    );
+}
+
+#[test]
+fn a_captured_package_that_uses_itself_is_a_cycle() {
+    let (_dir, result) = resolve_edited(&units_using(&[UNITS]));
+    assert_eq!(cycle(result), (".".to_owned(), owned(&[UNITS])));
+}
+
+/// component-library's tree uses component-library, so the live package uses itself.
+#[test]
+fn a_live_package_that_uses_itself_is_a_cycle() {
+    let edits = json!({
+        "tree": {
+            "libs/component-library/.project.json":
+                manifest("component-library", "0.1.0", &[(COMPONENT, None), (UNITS, None)]),
+        },
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycle(result), (".".to_owned(), owned(&[COMPONENT])));
+}
+
+/// The only root is component-library's directory, and units-library uses component-library.
+/// So the root's tree is also the live package's tree, and the package is on a cycle. This is
+/// why step 6 can't show a tree with two owners end to end.
+#[test]
+fn a_root_that_is_a_live_package_of_its_own_closure_is_on_a_cycle() {
+    let mut edits = units_using(&[COMPONENT]);
+    edits["roots"] = json!([SECOND_ROOT]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        cycle(result),
+        (SECOND_ROOT.to_owned(), owned(&[COMPONENT, UNITS]))
+    );
+}
+
+/// The provider set provides units-library and meter-library, which use each other. The set
+/// counts as one unit and its usages aren't followed, so this isn't a package cycle.
+#[test]
+fn provided_packages_that_use_each_other_are_not_a_cycle() {
+    let text = description_of(&[
+        entry(UNITS, json!({"path": "vendor/units-library"}), "0.1.0"),
+        entry(METER, json!({"path": METER_DIRECTORY}), "0.1.0"),
+    ]);
+    let mut tree = units_using(&[METER])["tree"].clone();
+    tree[format!("{METER_DIRECTORY}/.project.json")] =
+        manifest("meter-library", "0.1.0", &[(UNITS, None)]);
+    let edits = json!({"tree": tree, "bindings": bindings_without_units()});
+    let (_dir, result) = resolve_state(
+        &patched(&selecting_valid(&text), &edits),
+        JsonLimits::default(),
+    );
+    let closure = closures(result).remove(".").unwrap();
+    assert!(matches!(closure.packages[UNITS], Package::Provided { .. }));
+}
+
+/// component-library leads into the cycle of units-library and gauge-library, but isn't on it.
+#[test]
+fn a_package_that_only_leads_into_a_cycle_is_not_reported() {
+    let mut edits = units_using(&[GAUGE]);
+    edits["objects"] = gauge_using(&[UNITS]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycle(result), (".".to_owned(), owned(&[GAUGE, UNITS])));
+}
+
+/// component-library uses itself, and units-library and gauge-library use each other. The two
+/// cycles are separate, since nothing on the second reaches component-library.
+#[test]
+fn every_package_on_every_cycle_of_the_root_is_reported() {
+    let mut edits = units_using(&[GAUGE]);
+    edits["objects"] = gauge_using(&[UNITS]);
+    edits["tree"]["libs/component-library/.project.json"] = manifest(
+        "component-library",
+        "0.1.0",
+        &[(COMPONENT, None), (UNITS, None)],
+    );
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        cycle(result),
+        (".".to_owned(), owned(&[COMPONENT, GAUGE, UNITS]))
+    );
+}
+
+/// Both roots reach the vector's cycle. The file lists them out of order, so `.` is only reported
+/// if they are sorted.
+#[test]
+fn the_first_cycle_is_in_the_first_root_in_utf8_order() {
+    let (state, _) = resolution_case("package-cycle");
+    let state = patched(&state, &json!({"roots": [SECOND_ROOT, "."]}));
+    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    assert_eq!(cycle(result), (".".to_owned(), owned(&[COMPONENT, UNITS])));
+}
+
+/// Root `.` has the vector's cycle, and the later root apps/test-rig has a version mismatch.
+/// Step 6 runs for every root before step 7, so the mismatch is what gets reported.
+#[test]
+fn results_are_checked_in_every_root_before_cycles() {
+    let (state, _) = resolution_case("package-cycle");
+    let edits = json!({
+        "roots": [".", "apps/test-rig"],
+        "tree": {
+            "apps/test-rig/.project.json": manifest("test-rig", "0.1.0", &[(GAUGE, Some("0.3.0"))]),
+        },
+    });
+    let (_dir, result) = resolve_state(&patched(&state, &edits), JsonLimits::default());
+    assert_eq!(
+        mismatch(result),
+        strings(["apps/test-rig", "apps/test-rig", GAUGE, "0.3.0", "0.1.0"])
+    );
+}
+
+/// Root `.` reaches units-library through both component-library and gauge-library. A package
+/// reached twice isn't on a cycle.
+#[test]
+fn a_diamond_is_not_a_cycle() {
+    let closure = root_closure(&json!({"objects": gauge_using(&[UNITS])}));
+    assert_eq!(
+        closure.packages.keys().collect::<Vec<_>>(),
+        [COMPONENT, GAUGE, UNITS]
+    );
+}
+
+// ---- Step 8, unused inputs, beyond the vectors
+
+/// The IRI that the `unused-root-binding` vector's root binding names. Nothing uses it.
+const EXTRA: &str = "https://example.invalid/syspm-experiment/extra-library.kpar";
+
+/// A second root for the tests below, using only gauge-library at `0.1.0`.
+const TEST_RIG: &str = "apps/test-rig";
+
+/// Edits adding [`TEST_RIG`] as a second root, using gauge-library at `constraint`.
+fn with_test_rig(constraint: &str) -> Value {
+    json!({
+        "roots": [".", TEST_RIG],
+        "tree": {
+            "apps/test-rig/.project.json": manifest("test-rig", "0.1.0", &[(GAUGE, Some(constraint))]),
+        },
+    })
+}
+
+/// The overrides of an `unused-override` error. Panics, showing `result`, if it is anything else.
+fn unused_overrides(result: Result<Resolution, ResolveError>) -> Vec<Override> {
+    match result {
+        Err(ResolveError::UnusedOverride { overrides }) => overrides,
+        other => panic!("not unused-override: {other:?}"),
+    }
+}
+
+/// The root bindings of an `unused-root-binding` error. Panics, showing `result`, if it is
+/// anything else.
+fn unused_root_bindings(result: Result<Resolution, ResolveError>) -> Vec<RootBinding> {
+    match result {
+        Err(ResolveError::UnusedRootBinding { bindings }) => bindings,
+        other => panic!("not unused-root-binding: {other:?}"),
+    }
+}
+
+/// A root binding of `iri` for `root` to units-library's directory, as the reader returns it.
+fn units_root_binding(iri: &str, root: &str) -> RootBinding {
+    RootBinding {
+        root: root.to_owned(),
+        binding: path_binding(iri, "vendor/units-library", PathKind::Captured),
+    }
+}
+
+/// Root `.` uses gauge-library at `0.1.0`, and `0.1.0` is bound, so an override accepting
+/// `0.1.1` never applies.
+#[test]
+fn an_unused_override_is_named_in_the_error() {
+    let (_dir, result, _) = resolve_case("unused-override");
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "unused-override");
+    assert_eq!(
+        error.to_string(),
+        format!("overrides that apply in no closure: {GAUGE} for .")
+    );
+    let expected = Override {
+        used_by: UsedBy::Root(".".to_owned()),
+        iri: GAUGE.to_owned(),
+        constraint: "0.1.0".to_owned(),
+        accept: "0.1.1".to_owned(),
+        reason: "Not needed".to_owned(),
+    };
+    assert_eq!(unused_overrides(Err(error)), [expected]);
+}
+
+/// Root `.` uses gauge-library at `0.2.0`, with `0.1.0` bound. The second override applies; the
+/// first and third name usages that don't exist.
+#[test]
+fn every_unused_override_is_listed_in_file_order() {
+    let mut edits = root_using_gauge_at("0.2.0");
+    edits["overrides"] = json!([
+        override_json(".", UNITS, "0.3.0", "0.1.0"),
+        override_json(".", GAUGE, "0.2.0", "0.1.0"),
+        override_json(COMPONENT, GAUGE, "0.2.0", "0.1.0"),
+    ]);
+    let (_dir, result) = resolve_edited(&edits);
+    let root = UsedBy::Root(".".to_owned());
+    let component = UsedBy::Package(COMPONENT.to_owned());
+    assert_eq!(
+        unused_overrides(result),
+        [
+            override_of(root, UNITS, "0.3.0", "0.1.0"),
+            override_of(component, GAUGE, "0.2.0", "0.1.0"),
+        ]
+    );
+}
+
+/// The override applies in the closure of [`TEST_RIG`] only, which is enough.
+#[test]
+fn an_override_that_applies_in_one_closure_is_used() {
+    let mut edits = with_test_rig("0.2.0");
+    edits["overrides"] = json!([override_json(TEST_RIG, GAUGE, "0.2.0", "0.1.0")]);
+    let (_dir, result) = resolve_edited(&edits);
+    let closures = closures(result);
+    assert!(closures["."].overrides.is_empty());
+    assert_eq!(closures[TEST_RIG].overrides.len(), 1);
+}
+
+/// The override names root `.`'s usage of gauge-library at `0.1.0` and accepts `0.1.0`, the
+/// bound version. The usage is satisfied without it, so it never applies.
+#[test]
+fn an_override_of_a_satisfied_usage_is_unused() {
+    let edits = json!({"overrides": [override_json(".", GAUGE, "0.1.0", "0.1.0")]});
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(unused_overrides(result).len(), 1);
+}
+
+/// The sources file has both an unused override and an unused root binding.
+#[test]
+fn unused_overrides_are_reported_before_unused_root_bindings() {
+    let edits = json!({
+        "overrides": [override_json(".", GAUGE, "0.1.0", "0.1.1")],
+        "root_bindings": [units_directory_binding(EXTRA, Some("."))],
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(unused_overrides(result).len(), 1);
+}
+
+/// The vector's cycle, and an unused override as well. Step 7 comes before step 8.
+#[test]
+fn cycles_are_reported_before_unused_inputs() {
+    let (state, _) = resolution_case("package-cycle");
+    let edits = json!({"overrides": [override_json(".", GAUGE, "0.1.0", "0.1.1")]});
+    let (_dir, result) = resolve_state(&patched(&state, &edits), JsonLimits::default());
+    assert_eq!(cycle(result), (".".to_owned(), owned(&[COMPONENT, UNITS])));
+}
+
+/// Root `.` binds extra-library, which nothing in its closure uses.
+#[test]
+fn an_unused_root_binding_is_named_in_the_error() {
+    let (_dir, result, _) = resolve_case("unused-root-binding");
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "unused-root-binding");
+    assert_eq!(
+        error.to_string(),
+        format!("root bindings nothing in their root's closure uses: {EXTRA} for root .")
+    );
+    let expected = RootBinding {
+        root: ".".to_owned(),
+        binding: path_binding(EXTRA, "libs/component-library", PathKind::Live),
+    };
+    assert_eq!(unused_root_bindings(Err(error)), [expected]);
+}
+
+/// Root `.` binds extra-library, units-library and [`UNUSED`]. Only units-library is reached.
+#[test]
+fn every_unused_root_binding_is_listed_in_file_order() {
+    let edits = json!({
+        "root_bindings": [
+            units_directory_binding(EXTRA, Some(".")),
+            units_directory_binding(UNITS, Some(".")),
+            units_directory_binding(UNUSED, Some(".")),
+        ],
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        unused_root_bindings(result),
+        [
+            units_root_binding(EXTRA, "."),
+            units_root_binding(UNUSED, ".")
+        ]
+    );
+}
+
+/// Root `.` reaches units-library, but [`TEST_RIG`] doesn't, so a root binding of units-library
+/// for [`TEST_RIG`] is unused. A root binding is scoped to its own root's closure.
+#[test]
+fn a_root_binding_reached_only_in_another_roots_closure_is_unused() {
+    let mut edits = with_test_rig("0.1.0");
+    edits["root_bindings"] = json!([units_directory_binding(UNITS, Some(TEST_RIG))]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        unused_root_bindings(result),
+        [units_root_binding(UNITS, TEST_RIG)]
+    );
+}
+
+/// Root `.` binds units-library, which its closure reaches through component-library.
+#[test]
+fn a_root_binding_its_root_reaches_is_used() {
+    let edits = json!({"root_bindings": [units_directory_binding(UNITS, Some("."))]});
+    let (_dir, result) = resolve_edited(&edits);
+    assert!(result.is_ok(), "{result:?}");
+}

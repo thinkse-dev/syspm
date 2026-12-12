@@ -1,0 +1,1196 @@
+{
+  "_comment": "Path-only resolution vectors (docs/specs/sources.md section 6). Each case's 'state' is a whole workspace, in the keys of the freshness base state (tree, roots, bindings, root_bindings, overrides, provider_set, root_provider_sets), with no Git or archive origin. 'expected' is either {'closures': ...}, every closure in the shape of docs/specs/lock.md sections 2-6 and in its section 9 order, without the digests of captured packages, or {'error': code}. Written by hand.",
+  "cases": [
+    {
+      "name": "journey",
+      "shows": "the journey: a root using a live package that uses a captured one, with a selected provider set",
+      "state": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+                  "versionConstraint": "1.1.0-dev.20260501"
+                }
+              ]
+            }
+          },
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/units-library/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "usage": []
+            }
+          },
+          "providers/semantic-library/.project.json": "{\n  \"name\": \"semantic-library\",\n  \"version\": \"1.1.0-dev.20260501\",\n  \"description\": \"Stand-in for the selected standard library\",\n  \"usage\": []\n}\n",
+          "providers/standard.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"77d3d276c62928e7998fea208c098a60f71a866dcffa8ccfd1d6660470b4be9b\"\n      },\n      \"iri\": \"https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar\",\n      \"origin\": {\n        \"path\": \"providers/semantic-library\"\n      },\n      \"version\": \"1.1.0-dev.20260501\"\n    }\n  ]\n}\n"
+        },
+        "roots": [
+          "."
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": {
+          "path": "providers/standard.provider-set.json",
+          "sha256": "fffab12714f490c8995deb17839aa97d4d6b0e964c630bf40ee6c9479764360c"
+        },
+        "root_provider_sets": []
+      },
+      "expected": {
+        "closures": {
+          ".": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/component-library"
+                }
+              },
+              {
+                "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                }
+              }
+            ],
+            "overrides": [],
+            "packages": {
+              "https://example.invalid/syspm-experiment/component-library.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/component-library"
+                },
+                "source": "binding"
+              },
+              "https://example.invalid/syspm-experiment/units-library.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                },
+                "source": "binding",
+                "usages": [],
+                "version": "0.1.0"
+              },
+              "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar": {
+                "digest": {
+                  "algorithm": "sha256",
+                  "format": "included-tree-v1",
+                  "policy": "default-v1",
+                  "value": "77d3d276c62928e7998fea208c098a60f71a866dcffa8ccfd1d6660470b4be9b"
+                },
+                "kind": "captured",
+                "origin": {
+                  "path": "providers/semantic-library"
+                },
+                "source": "providerSet",
+                "version": "1.1.0-dev.20260501"
+              }
+            },
+            "providerSet": {
+              "path": "providers/standard.provider-set.json",
+              "sha256": "fffab12714f490c8995deb17839aa97d4d6b0e964c630bf40ee6c9479764360c"
+            },
+            "trees": {
+              ".": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  },
+                  {
+                    "resource": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+                    "versionConstraint": "1.1.0-dev.20260501",
+                    "result": "satisfied"
+                  }
+                ]
+              },
+              "libs/component-library": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  },
+                  {
+                    "resource": "https://www.omg.org/spec/KerML/20250201/Semantic-Library.kpar",
+                    "result": "unconstrained"
+                  }
+                ],
+                "version": "0.1.0"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "diamond-consistent",
+      "shows": "the consistent diamond: both branches use shared-units 1.4.0, which is recorded once",
+      "state": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "root-app",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/lib-a.kpar",
+                  "versionConstraint": "1.0.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/lib-b.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "libs/lib-a/.project.json": {
+            "json": {
+              "name": "lib-a",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/shared-units.kpar",
+                  "versionConstraint": "1.4.0"
+                }
+              ]
+            }
+          },
+          "vendor/lib-b/.project.json": {
+            "json": {
+              "name": "lib-b",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/shared-units.kpar",
+                  "versionConstraint": "1.4.0"
+                }
+              ]
+            }
+          },
+          "vendor/shared-units-1.4.0/.project.json": {
+            "json": {
+              "name": "shared-units",
+              "version": "1.4.0",
+              "usage": []
+            }
+          }
+        },
+        "roots": [
+          "."
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/lib-a.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/lib-a"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/lib-b.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/lib-b"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/shared-units.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/shared-units-1.4.0"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "closures": {
+          ".": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/lib-a.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/lib-a"
+                }
+              },
+              {
+                "iri": "https://example.invalid/syspm-experiment/lib-b.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/lib-b"
+                }
+              },
+              {
+                "iri": "https://example.invalid/syspm-experiment/shared-units.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/shared-units-1.4.0"
+                }
+              }
+            ],
+            "overrides": [],
+            "packages": {
+              "https://example.invalid/syspm-experiment/lib-a.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/lib-a"
+                },
+                "source": "binding"
+              },
+              "https://example.invalid/syspm-experiment/lib-b.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/lib-b"
+                },
+                "source": "binding",
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/shared-units.kpar",
+                    "versionConstraint": "1.4.0",
+                    "result": "satisfied"
+                  }
+                ],
+                "version": "1.0.0"
+              },
+              "https://example.invalid/syspm-experiment/shared-units.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/shared-units-1.4.0"
+                },
+                "source": "binding",
+                "usages": [],
+                "version": "1.4.0"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              ".": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/lib-a.kpar",
+                    "versionConstraint": "1.0.0",
+                    "result": "satisfied"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/lib-b.kpar",
+                    "versionConstraint": "1.0.0",
+                    "result": "satisfied"
+                  }
+                ]
+              },
+              "libs/lib-a": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/shared-units.kpar",
+                    "versionConstraint": "1.4.0",
+                    "result": "satisfied"
+                  }
+                ],
+                "version": "1.0.0"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "diamond-conflicting",
+      "shows": "the conflicting diamond: lib-a uses shared-units 1.4.0, lib-b uses 2.0.0, and 2.0.0 is bound",
+      "state": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "root-app",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/lib-a.kpar",
+                  "versionConstraint": "1.0.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/lib-b.kpar",
+                  "versionConstraint": "2.0.0"
+                }
+              ]
+            }
+          },
+          "libs/lib-a/.project.json": {
+            "json": {
+              "name": "lib-a",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/shared-units.kpar",
+                  "versionConstraint": "1.4.0"
+                }
+              ]
+            }
+          },
+          "vendor/lib-b/.project.json": {
+            "json": {
+              "name": "lib-b",
+              "version": "2.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/shared-units.kpar",
+                  "versionConstraint": "2.0.0"
+                }
+              ]
+            }
+          },
+          "vendor/shared-units-2.0.0/.project.json": {
+            "json": {
+              "name": "shared-units",
+              "version": "2.0.0",
+              "usage": []
+            }
+          }
+        },
+        "roots": [
+          "."
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/lib-a.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/lib-a"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/lib-b.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/lib-b"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/shared-units.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/shared-units-2.0.0"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "error": "version-mismatch"
+      }
+    },
+    {
+      "name": "package-cycle",
+      "shows": "a package cycle: the root left-lib, bound live to its own directory, and right-lib use each other",
+      "state": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "left-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/right-lib.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "vendor/right-lib/.project.json": {
+            "json": {
+              "name": "right-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/left-lib.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          }
+        },
+        "roots": [
+          "."
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/left-lib.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "."
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/right-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/right-lib"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "error": "package-cycle"
+      }
+    },
+    {
+      "name": "root-is-live-package",
+      "shows": "libs/shared is a root and a live package of apps/vehicle; its tree has a version only in apps/vehicle",
+      "state": {
+        "tree": {
+          "apps/vehicle/.project.json": {
+            "json": {
+              "name": "vehicle",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/shared.kpar",
+                  "versionConstraint": "2.0.0"
+                }
+              ]
+            }
+          },
+          "libs/shared/.project.json": {
+            "json": {
+              "name": "shared",
+              "version": "2.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "vendor/units-library/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "usage": []
+            }
+          }
+        },
+        "roots": [
+          "apps/vehicle",
+          "libs/shared"
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/shared.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/shared"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "closures": {
+          "apps/vehicle": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/shared.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/shared"
+                }
+              },
+              {
+                "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                }
+              }
+            ],
+            "overrides": [],
+            "packages": {
+              "https://example.invalid/syspm-experiment/shared.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/shared"
+                },
+                "source": "binding"
+              },
+              "https://example.invalid/syspm-experiment/units-library.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                },
+                "source": "binding",
+                "usages": [],
+                "version": "0.1.0"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              "apps/vehicle": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/shared.kpar",
+                    "versionConstraint": "2.0.0",
+                    "result": "satisfied"
+                  }
+                ]
+              },
+              "libs/shared": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  }
+                ],
+                "version": "2.0.0"
+              }
+            }
+          },
+          "libs/shared": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                }
+              }
+            ],
+            "overrides": [],
+            "packages": {
+              "https://example.invalid/syspm-experiment/units-library.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                },
+                "source": "binding",
+                "usages": [],
+                "version": "0.1.0"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              "libs/shared": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "root-binding",
+      "shows": "apps/test-rig binds gauge-library to a captured copy, apps/vehicle keeps the live workspace binding",
+      "state": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "apps/vehicle/.project.json": {
+            "json": {
+              "name": "vehicle",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "libs/gauge-library/.project.json": {
+            "json": {
+              "name": "gauge-library",
+              "version": "0.1.0",
+              "usage": []
+            }
+          },
+          "vendor/gauge-library/.project.json": {
+            "json": {
+              "name": "gauge-library",
+              "version": "0.1.0",
+              "description": "A copy captured for the test rig",
+              "usage": []
+            }
+          }
+        },
+        "roots": [
+          "apps/test-rig",
+          "apps/vehicle"
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/gauge-library"
+            }
+          }
+        ],
+        "root_bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/gauge-library"
+            },
+            "root": "apps/test-rig"
+          }
+        ],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "closures": {
+          "apps/test-rig": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/gauge-library"
+                }
+              }
+            ],
+            "overrides": [],
+            "packages": {
+              "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/gauge-library"
+                },
+                "source": "binding",
+                "usages": [],
+                "version": "0.1.0"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              "apps/test-rig": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  }
+                ]
+              }
+            }
+          },
+          "apps/vehicle": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                }
+              }
+            ],
+            "overrides": [],
+            "packages": {
+              "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                },
+                "source": "binding"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              "apps/vehicle": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  }
+                ]
+              },
+              "libs/gauge-library": {
+                "usages": [],
+                "version": "0.1.0"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "usages-repeat",
+      "shows": "an identical usage is kept once and two constraints on one IRI are two usages; all four results",
+      "state": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/widgets.kpar"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.0.9"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "^0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "libs/gauge-library/.project.json": {
+            "json": {
+              "name": "gauge-library",
+              "version": "0.2.0",
+              "usage": []
+            }
+          },
+          "vendor/units-library/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "usage": []
+            }
+          },
+          "vendor/widgets/.project.json": {
+            "json": {
+              "name": "widgets",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          }
+        },
+        "roots": [
+          "."
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/gauge-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/widgets.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/widgets"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [
+          {
+            "accept": "0.1.0",
+            "constraint": "0.0.9",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "reason": "0.1.0 only adds members",
+            "usedBy": "."
+          }
+        ],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "closures": {
+          ".": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                }
+              },
+              {
+                "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                }
+              },
+              {
+                "iri": "https://example.invalid/syspm-experiment/widgets.kpar",
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/widgets"
+                }
+              }
+            ],
+            "overrides": [
+              {
+                "accept": "0.1.0",
+                "constraint": "0.0.9",
+                "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+                "reason": "0.1.0 only adds members",
+                "usedBy": "."
+              }
+            ],
+            "packages": {
+              "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                },
+                "source": "binding"
+              },
+              "https://example.invalid/syspm-experiment/units-library.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/units-library"
+                },
+                "source": "binding",
+                "usages": [],
+                "version": "0.1.0"
+              },
+              "https://example.invalid/syspm-experiment/widgets.kpar": {
+                "kind": "captured",
+                "origin": {
+                  "path": "vendor/widgets"
+                },
+                "source": "binding",
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  }
+                ],
+                "version": "1.0.0"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              ".": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "^0.1.0",
+                    "result": "unsupported"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                    "versionConstraint": "0.0.9",
+                    "result": "overridden"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  },
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/widgets.kpar",
+                    "result": "unconstrained"
+                  }
+                ]
+              },
+              "libs/gauge-library": {
+                "usages": [],
+                "version": "0.2.0"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "override-one-closure",
+      "shows": "an override owned by a package is recorded only in the closure that reaches that package",
+      "state": {
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.2.0"
+                }
+              ]
+            }
+          },
+          "apps/vehicle/.project.json": {
+            "json": {
+              "name": "vehicle",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "libs/component-library/.project.json": {
+            "json": {
+              "name": "component-library",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                }
+              ]
+            }
+          },
+          "libs/gauge-library/.project.json": {
+            "json": {
+              "name": "gauge-library",
+              "version": "0.2.0",
+              "usage": []
+            }
+          }
+        },
+        "roots": [
+          "apps/test-rig",
+          "apps/vehicle"
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/gauge-library"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [
+          {
+            "accept": "0.2.0",
+            "constraint": "0.1.0",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "reason": "component-library has not been released against 0.2.0 yet",
+            "usedBy": "https://example.invalid/syspm-experiment/component-library.kpar"
+          }
+        ],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "closures": {
+          "apps/test-rig": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                }
+              }
+            ],
+            "overrides": [],
+            "packages": {
+              "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                },
+                "source": "binding"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              "apps/test-rig": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "0.2.0",
+                    "result": "satisfied"
+                  }
+                ]
+              },
+              "libs/gauge-library": {
+                "usages": [],
+                "version": "0.2.0"
+              }
+            }
+          },
+          "apps/vehicle": {
+            "bindings": [
+              {
+                "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/component-library"
+                }
+              },
+              {
+                "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                }
+              }
+            ],
+            "overrides": [
+              {
+                "accept": "0.2.0",
+                "constraint": "0.1.0",
+                "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                "reason": "component-library has not been released against 0.2.0 yet",
+                "usedBy": "https://example.invalid/syspm-experiment/component-library.kpar"
+              }
+            ],
+            "packages": {
+              "https://example.invalid/syspm-experiment/component-library.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/component-library"
+                },
+                "source": "binding"
+              },
+              "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+                "kind": "live",
+                "origin": {
+                  "path": "libs/gauge-library"
+                },
+                "source": "binding"
+              }
+            },
+            "providerSet": null,
+            "trees": {
+              "apps/vehicle": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "satisfied"
+                  }
+                ]
+              },
+              "libs/component-library": {
+                "usages": [
+                  {
+                    "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                    "versionConstraint": "0.1.0",
+                    "result": "overridden"
+                  }
+                ],
+                "version": "0.1.0"
+              },
+              "libs/gauge-library": {
+                "usages": [],
+                "version": "0.2.0"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

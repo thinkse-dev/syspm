@@ -92,6 +92,7 @@ cargo run -p syspm -- --help
     module they test.
   - When the tests make the module hard to read, move them to
     `<module>/tests.rs` and declare them with `#[cfg(test)] mod tests;`.
+    `sources` and `resolve` do this.
 - **Errors:**
   - `syspm-core` returns typed errors derived with `thiserror`, so callers can
     match on the failure. Add a variant only when a caller needs to tell that

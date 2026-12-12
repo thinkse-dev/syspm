@@ -1099,3 +1099,16 @@ mod unix {
         io_error(read_sources_file(path, max_bytes(256)), path);
     }
 }
+
+/// `UsedBy` displays as the sources file writes it: a root path or a package IRI.
+#[test]
+fn used_by_displays_as_written() {
+    assert_eq!(
+        UsedBy::Root("apps/test-rig".to_owned()).to_string(),
+        "apps/test-rig"
+    );
+    assert_eq!(
+        UsedBy::Package("urn:example:p".to_owned()).to_string(),
+        "urn:example:p"
+    );
+}
