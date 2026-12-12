@@ -4,14 +4,18 @@
 //! So far it reads and validates a project's `.project.json` and `.meta.json`, finds the project
 //! root, lists the model files, gathers all of that into one report for `inspect`, and creates
 //! the manifest of a new project. It also reads the shared resolution formats and checks the
-//! values in them, and reads the sources file and provider-set descriptions. These are the first
-//! steps toward resolving dependencies.
+//! values in them, and reads the sources file and provider-set descriptions. With those, it
+//! resolves a workspace's path bindings into one closure per root.
+//!
+//! It doesn't write or read the lock yet, and it can't fetch Git or archive origins or read KPAR
+//! archives.
 
 mod constraint;
 mod discover;
 mod init;
 mod interchange;
 mod report;
+mod resolve;
 mod shared_formats;
 mod sources;
 mod validate;
@@ -27,6 +31,7 @@ pub use interchange::{
 };
 
 pub use report::{MetadataStatus, ProjectReport, inspect_project};
+pub use resolve::{Closure, Package, Resolution, ResolveError, Tree, Usage, UsageResult, resolve};
 pub use shared_formats::{
     JsonLimits, JsonObject, JsonValue, ReadError, ValueError, check_commit, check_path,
     check_sha256, check_url, parse_json, read_document,

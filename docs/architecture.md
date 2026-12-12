@@ -118,6 +118,15 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   [specs/sources.md](specs/sources.md). It reports every error as a code and a
   JSON Pointer. It also decides whether a constraint is exact
   (`is_exact_constraint`). No command reads the sources file yet.
+- Resolves every listed root of a workspace into one closure per root
+  (`resolve`), following [specs/sources.md](specs/sources.md) section 6. A
+  closure holds the trees and packages the root reaches, each usage's result
+  under exact constraints, and the bindings, overrides and provider set it
+  used. Only local path bindings are walked. Git and archive origins fail with
+  `unavailable-origin` until fetching exists, and provider-set entries are
+  checked by version until content digests are computed. Package cycles,
+  unused overrides and unused root bindings are refused. Nothing writes the
+  lock yet.
 - Uses **Unicode 18.0.0** for NFC and for unassigned code points, as
   [specs/included-tree.md](specs/included-tree.md) section 3 requires an
   implementation to document. The data comes from `unicode-normalization`
@@ -175,15 +184,15 @@ Future work is expected to separate:
 5. **Store and cache:** integrity-verified, content-addressed package storage.
 6. **Archives:** KPAR reading and writing.
 
-| Area                                               | Owner                            |
-| -------------------------------------------------- | -------------------------------- |
-| CLI user interaction                               | `syspm-cli`                      |
-| Interchange metadata and future KPAR handling      | `syspm-core`                     |
-| Package source resolution and version constraints  | `syspm-core`                     |
-| Integrity verification and content-addressed cache | Future store component           |
-| Task scheduling, caching and affected work         | External tools                   |
-| SysML semantic analysis and validation             | External modeling tools          |
-| Model repository and search                        | Separate future registry project |
+| Area                                               | Owner                                           |
+| -------------------------------------------------- | ----------------------------------------------- |
+| CLI user interaction                               | `syspm-cli`                                     |
+| Interchange metadata and future KPAR handling      | `syspm-core`                                    |
+| Package source resolution and version constraints  | `syspm-core` (`resolve`), path bindings for now |
+| Integrity verification and content-addressed cache | Future store component                          |
+| Task scheduling, caching and affected work         | External tools                                  |
+| SysML semantic analysis and validation             | External modeling tools                         |
+| Model repository and search                        | Separate future registry project                |
 
 These may become modules of `syspm-core` or separate crates; that decision is
 deferred until there is code to split.
