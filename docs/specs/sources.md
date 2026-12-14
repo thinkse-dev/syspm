@@ -153,12 +153,39 @@ The step decides the code. Each step runs for every selected root before the nex
 - **A selected description is checked once**, however many roots select it.
 - **An override for a root that is not selected** can fail a resolution of other roots with `unused-override`, when that root's kept closure does not yet record it. Resolving that root too is the remedy.
 - **A full resolution from the same inputs** gives the same lock bytes as before.
+- **Differences are reported.** A successful resolution lists each IRI that resolves to different packages in different closures, with the root binding or root selection that causes it (see Diagnostics below).
 
 **Links and limits** ([safety.md](safety.md) sections 4 and 6):
 
 - **A path is checked when it is first resolved,** in the step that resolves it. A missing segment ends the check, and the path is then reported as missing by that step's own code.
 - **A `.project.json` over `maxJsonBytes` or `maxJsonDepth`** fails with the code of the step that reads it: `provider-set-content-invalid`, `invalid-root-manifest` or `invalid-package-manifest`. The limit is its cause, as it is for a sources file in `invalid-sources` and a description in `invalid-provider-set`.
 - **`maxPackages` counts the packages of one closure,** of every kind, provided packages included. A root's result therefore does not depend on which other roots are selected.
+
+**Diagnostics.** A failure names what a user needs to find its cause, and a successful resolution reports what differs between closures. This section fixes what each one names. How a front end words or displays it is not fixed.
+
+**A path from a root** to a package lists the packages between them: the root uses the first, each uses the next, and the last uses the package. It is empty when the root uses the package itself.
+
+- **It is a shortest path.** Among shortest paths, it is the first when they are compared usage by usage from the root, each usage by its position in its `.project.json`, counting a repeated usage once (lock.md section 5). A breadth-first walk in usage order reaches each package by this path first, but any traversal may be used.
+- **No path passes through a provided package**, since its usages are not followed.
+
+**What each failure names**, beyond its code:
+
+- **The step 5 failures that are met while walking** (`unbound-iri`, `unknown-revision`, `live-package-missing`, `invalid-package-manifest`, `unavailable-origin` and `network-required`) name the root, the IRI, and the path to it.
+- **`version-mismatch`** names:
+  - **the first failing usage.** This means its root, the owner of its usage list (lock.md section 5), its IRI, its constraint and the bound version. Within a root, step 6 takes trees in UTF-8 byte order of their paths, then captured packages in UTF-8 byte order of their IRIs, each list in usage order. The first failing usage is the first in that order.
+  - **the path to the owner of that list**, ending with the owning package. It is empty for the root's own tree. When several live packages own one tree, the path goes to the owner with the shortest path, and the first in UTF-8 byte order of IRI among equals.
+  - **the input that chose the bound version.** This is the workspace binding, a root binding, the workspace selection or a root selection.
+  - **every usage of that IRI in the closure**, the failing one included, in the same order. Each comes with the owner of its list, the path to that owner, its constraint or its absence, and its result, or that it mismatches. A conflict therefore shows every requirement involved.
+- **`package-cycle`** names the root and every package on any cycle, in UTF-8 byte order. It also names one cycle for each strongly connected component that is a cycle: a component of more than one package, or a package that uses itself.
+  - **The entry** is the member with the shortest path from the root, and the first in UTF-8 byte order of IRI among equals. The cycle names it and that path.
+  - **The way around** lists the packages from the entry: each uses the next, and the last uses the entry. It is as short as possible within the component. Among equals, it is the first when compared usage by usage from the entry, as for a path. A package that uses itself has a way around of one.
+  - **The cycles are listed** in UTF-8 byte order of their entries' IRIs.
+
+**The differences report** lists each IRI that two or more closures record as different packages, in UTF-8 byte order.
+
+- **The same package.** Two records are the same package when they have the same `kind`, `source`, `origin`, `version` and `digest`, and the same usages by `resource` and constraint. This is the comparison of lock.md section 8. Results are not compared, since they depend on the versions each closure binds.
+- **For each IRI**, the report gives each package recorded, in the order of the first root that records it. With each package come the roots that record it, in UTF-8 byte order, and for each root the input that chose it: the workspace binding, a root binding, the workspace selection or a root selection.
+- **A difference always involves a root binding or a root selection** (sections 2 and 4). Roots that use only the workspace's bindings and selection record the same package for an IRI.
 
 ## 7. Test vectors
 

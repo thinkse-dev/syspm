@@ -5,7 +5,8 @@
 //! root, lists the model files, gathers all of that into one report for `inspect`, and creates
 //! the manifest of a new project. It also reads the shared resolution formats and checks the
 //! values in them, and reads the sources file and provider-set descriptions. With those, it
-//! resolves a workspace's path bindings into one closure per root.
+//! resolves a workspace's path bindings into one closure per root, and reports the IRIs whose
+//! packages differ between closures.
 //!
 //! It doesn't write or read the lock yet, and it can't fetch Git or archive origins or read KPAR
 //! archives.
@@ -31,7 +32,10 @@ pub use interchange::{
 };
 
 pub use report::{MetadataStatus, ProjectReport, inspect_project};
-pub use resolve::{Closure, Package, Resolution, ResolveError, Tree, Usage, UsageResult, resolve};
+pub use resolve::{
+    Choice, Closure, Cycle, Difference, Package, Resolution, ResolveError, Tree, Usage,
+    UsageRequirement, UsageResult, Variant, VersionMismatch, resolve,
+};
 pub use shared_formats::{
     JsonLimits, JsonObject, JsonValue, ReadError, ValueError, check_commit, check_path,
     check_sha256, check_url, parse_json, read_document,

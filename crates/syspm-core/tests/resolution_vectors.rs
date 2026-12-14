@@ -1,5 +1,6 @@
 //! Runs the path-only resolution vectors in tests/fixtures/resolution/cases.json. Each case is a
-//! whole workspace that resolves to the closures it expects, or fails with the code it expects.
+//! whole workspace that resolves to the closures and differences it expects, or fails with the
+//! code and detail it expects (docs/specs/sources.md section 6, Diagnostics).
 
 mod common;
 
@@ -8,8 +9,8 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use syspm_core::{
-    Binding, BindingOrigin, Closure, JsonLimits, Override, Package, PathKind, Resolution,
-    ResolvedOrigin, Usage, UsageResult, resolve,
+    Binding, BindingOrigin, Choice, Closure, Difference, JsonLimits, Override, Package, PathKind,
+    Resolution, ResolveError, ResolvedOrigin, Usage, UsageResult, resolve,
 };
 
 /// Every case in the vector file, in file order.
@@ -25,7 +26,7 @@ fn name(case: &Value) -> &str {
 }
 
 /// Writes the case's workspace into a new temporary directory and resolves it.
-fn resolve_case(case: &Value) -> Result<Resolution, syspm_core::ResolveError> {
+fn resolve_case(case: &Value) -> Result<Resolution, ResolveError> {
     let dir = tempfile::tempdir().unwrap();
     write_workspace(&case["state"], dir.path());
     resolve(dir.path(), JsonLimits::default())
@@ -177,6 +178,104 @@ fn override_json(o: &Override) -> Value {
     })
 }
 
+// ---- Differences and failure detail (sources.md section 6, Diagnostics)
+
+/// The name the vectors give the input that chose a package.
+fn choice_name(choice: Choice) -> &'static str {
+    match choice {
+        Choice::WorkspaceBinding => "workspaceBinding",
+        Choice::RootBinding => "rootBinding",
+        Choice::WorkspaceSelection => "workspaceSelection",
+        Choice::RootSelection => "rootSelection",
+    }
+}
+
+/// The differences report. A variant's package is left out, as the vectors leave it out: it is
+/// the first root's record of it, which the closures already show.
+fn differences_json(differences: &[Difference]) -> Value {
+    let differences: Vec<Value> = differences
+        .iter()
+        .map(|difference| {
+            let variants: Vec<Value> = difference
+                .variants
+                .iter()
+                .map(|variant| {
+                    let roots: Map<String, Value> = variant
+                        .roots
+                        .iter()
+                        .map(|(root, choice)| (root.clone(), Value::from(choice_name(*choice))))
+                        .collect();
+                    json!({"roots": roots})
+                })
+                .collect();
+            json!({"iri": difference.iri, "variants": variants})
+        })
+        .collect();
+    Value::from(differences)
+}
+
+/// What Diagnostics says `error` names, in the vectors' shape, or `None` for a failure it doesn't
+/// cover.
+fn detail_json(error: &ResolveError) -> Option<Value> {
+    match error {
+        ResolveError::UnboundIri { root, iri, via }
+        | ResolveError::LivePackageMissing { root, iri, via, .. }
+        | ResolveError::UnavailableOrigin { root, iri, via, .. }
+        | ResolveError::InvalidPackageManifest { root, iri, via, .. } => {
+            Some(json!({"iri": iri, "root": root, "via": via}))
+        }
+        ResolveError::VersionMismatch(mismatch) => {
+            let requirements: Vec<Value> = mismatch
+                .requirements
+                .iter()
+                .map(|requirement| {
+                    let mut value = json!({
+                        "owner": requirement.owner,
+                        "result": requirement.result.map_or("mismatch", result_name),
+                        "via": requirement.via,
+                    });
+                    if let Some(constraint) = &requirement.version_constraint {
+                        value["versionConstraint"] = Value::from(constraint.as_str());
+                    }
+                    value
+                })
+                .collect();
+            Some(json!({
+                "bound": mismatch.bound,
+                "chosenBy": choice_name(mismatch.chosen_by),
+                "constraint": mismatch.constraint,
+                "iri": mismatch.iri,
+                "owner": mismatch.owner,
+                "requirements": requirements,
+                "root": mismatch.root,
+                "via": mismatch.via,
+            }))
+        }
+        ResolveError::PackageCycle {
+            root,
+            packages,
+            cycles,
+        } => {
+            let cycles: Vec<Value> = cycles
+                .iter()
+                .map(|cycle| json!({"path": cycle.path, "via": cycle.via}))
+                .collect();
+            Some(json!({"cycles": cycles, "packages": packages, "root": root}))
+        }
+        _ => None,
+    }
+}
+
+/// The codes whose vectors must give a detail, since Diagnostics says what each names.
+const CODES_WITH_DETAIL: &[&str] = &[
+    "unbound-iri",
+    "live-package-missing",
+    "unavailable-origin",
+    "invalid-package-manifest",
+    "version-mismatch",
+    "package-cycle",
+];
+
 // ---- The vectors
 
 #[test]
@@ -185,22 +284,27 @@ fn every_vector_resolves_as_expected() {
         let expected = &case["expected"];
         match resolve_case(&case) {
             Ok(resolution) => assert_eq!(
-                json!({"closures": closures_json(&resolution)}),
+                json!({
+                    "closures": closures_json(&resolution),
+                    "differences": differences_json(&resolution.differences),
+                }),
                 *expected,
                 "case {}",
                 name(&case),
             ),
-            Err(error) => assert_eq!(
-                json!({"error": error.code()}),
-                *expected,
-                "case {}: {error:#}",
-                name(&case),
-            ),
+            Err(error) => {
+                let mut got = json!({"error": error.code()});
+                if let Some(detail) = detail_json(&error) {
+                    got["detail"] = detail;
+                }
+                assert_eq!(got, *expected, "case {}: {error:#}", name(&case));
+            }
         }
     }
 }
 
-/// Guards the file itself: names are unique, and each case expects closures or a code, never both.
+/// Guards the file itself: names are unique, and each case expects closures and differences, or a
+/// code. A code that Diagnostics covers comes with its detail, and no other code has one.
 #[test]
 fn every_vector_has_a_unique_name_and_one_expectation() {
     let mut names = BTreeSet::new();
@@ -212,11 +316,12 @@ fn every_vector_has_a_unique_name_and_one_expectation() {
         );
         let expected = case["expected"].as_object().unwrap();
         let keys: Vec<&str> = expected.keys().map(String::as_str).collect();
-        assert!(
-            keys == ["closures"] || keys == ["error"],
-            "case {} expects {keys:?}",
-            name(&case),
-        );
+        let wanted: &[&str] = match expected.get("error").and_then(Value::as_str) {
+            None => &["closures", "differences"],
+            Some(code) if CODES_WITH_DETAIL.contains(&code) => &["detail", "error"],
+            Some(_) => &["error"],
+        };
+        assert_eq!(keys, wanted, "case {}", name(&case));
     }
 }
 

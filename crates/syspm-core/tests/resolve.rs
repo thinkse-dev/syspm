@@ -13,9 +13,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use syspm_core::{
-    Binding, BindingOrigin, Closure, InvalidDocument, JsonLimits, Override, Package, PathKind,
-    ProviderSetSelection, ReadManifestError, Resolution, ResolveError, ResolvedOrigin, RootBinding,
-    Tree, Usage, UsageResult, UsedBy, read_sources_file, resolve,
+    Binding, BindingOrigin, Choice, Closure, Cycle, Difference, InvalidDocument, JsonLimits,
+    Override, Package, PathKind, ProviderSetSelection, ReadManifestError, Resolution, ResolveError,
+    ResolvedOrigin, RootBinding, Tree, Usage, UsageRequirement, UsageResult, UsedBy, Variant,
+    VersionMismatch, read_sources_file, resolve,
 };
 use tempfile::TempDir;
 
@@ -562,7 +563,7 @@ fn resolve_edited(edits: &Value) -> (TempDir, Result<Resolution, ResolveError>) 
 /// The root and IRI of an `unbound-iri` error. Panics, showing `result`, if it is anything else.
 fn unbound(result: Result<Resolution, ResolveError>) -> (String, String) {
     match result {
-        Err(ResolveError::UnboundIri { root, iri }) => (root, iri),
+        Err(ResolveError::UnboundIri { root, iri, .. }) => (root, iri),
         other => panic!("not unbound-iri: {other:?}"),
     }
 }
@@ -571,7 +572,7 @@ fn unbound(result: Result<Resolution, ResolveError>) -> (String, String) {
 /// else.
 fn unavailable(result: Result<Resolution, ResolveError>) -> (String, String) {
     match result {
-        Err(ResolveError::UnavailableOrigin { root, iri }) => (root, iri),
+        Err(ResolveError::UnavailableOrigin { root, iri, .. }) => (root, iri),
         other => panic!("not unavailable-origin: {other:?}"),
     }
 }
@@ -603,14 +604,20 @@ fn a_missing_live_package_names_the_root_the_iri_and_the_directory() {
     assert_eq!(
         error.to_string(),
         format!(
-            "{}, the live binding of {COMPONENT} for root ., holds no project",
+            "{}, the live binding of {COMPONENT}, reached from root ., holds no project",
             directory.display()
         )
     );
     match error {
-        ResolveError::LivePackageMissing { root, iri, path } => {
+        ResolveError::LivePackageMissing {
+            root,
+            iri,
+            via,
+            path,
+        } => {
             assert_eq!(root, ".");
             assert_eq!(iri, COMPONENT);
+            assert!(via.is_empty());
             assert_eq!(path, directory);
         }
         other => panic!("{other:?}"),
@@ -678,23 +685,30 @@ fn a_captured_path_binding_with_no_project_is_unavailable() {
 
 #[test]
 fn a_package_with_an_invalid_manifest_names_the_root_and_the_iri() {
-    let packages = [
-        ("libs/component-library/.project.json", COMPONENT),
-        ("vendor/units-library/.project.json", UNITS),
+    // Each entry is the manifest, its package, and the path to it from root `.`.
+    let packages: [(&str, &str, &[&str]); 2] = [
+        ("libs/component-library/.project.json", COMPONENT, &[]),
+        ("vendor/units-library/.project.json", UNITS, &[COMPONENT]),
     ];
-    for (manifest, expected) in packages {
+    for (manifest, expected, path) in packages {
         let (_dir, result) = resolve_edited(&json!({"tree": {manifest: "not JSON\n"}}));
         let error = result.unwrap_err();
         assert_eq!(error.code(), "invalid-package-manifest", "{manifest}");
+        let through = if path.is_empty() {
+            String::new()
+        } else {
+            format!(" through {}", path.join(" -> "))
+        };
         assert_eq!(
             error.to_string(),
-            format!("invalid project manifest for {expected}, reached from root .")
+            format!("invalid project manifest for {expected}, reached from root .{through}")
         );
         assert!(error.source().unwrap().is::<ReadManifestError>());
         match error {
-            ResolveError::InvalidPackageManifest { root, iri, .. } => {
+            ResolveError::InvalidPackageManifest { root, iri, via, .. } => {
                 assert_eq!(root, ".");
                 assert_eq!(iri, expected);
+                assert_eq!(via, path);
             }
             other => panic!("{manifest}: {other:?}"),
         }
@@ -832,13 +846,17 @@ fn root_closure(edits: &Value) -> Closure {
 /// The fields of a `version-mismatch` error: root, owner, IRI, constraint and bound version.
 fn mismatch(result: Result<Resolution, ResolveError>) -> [String; 5] {
     match result {
-        Err(ResolveError::VersionMismatch {
-            root,
-            owner,
-            iri,
-            constraint,
-            bound,
-        }) => [root, owner, iri, constraint, bound],
+        Err(ResolveError::VersionMismatch(details)) => {
+            let VersionMismatch {
+                root,
+                owner,
+                iri,
+                constraint,
+                bound,
+                ..
+            } = *details;
+            [root, owner, iri, constraint, bound]
+        }
         other => panic!("not version-mismatch: {other:?}"),
     }
 }
@@ -1182,7 +1200,7 @@ const METER_DIRECTORY: &str = "vendor/meter-library";
 /// else.
 fn cycle(result: Result<Resolution, ResolveError>) -> (String, Vec<String>) {
     match result {
-        Err(ResolveError::PackageCycle { root, packages }) => (root, packages),
+        Err(ResolveError::PackageCycle { root, packages, .. }) => (root, packages),
         other => panic!("not package-cycle: {other:?}"),
     }
 }
@@ -1217,7 +1235,10 @@ fn a_package_cycle_names_the_root_and_every_package_on_it() {
     assert_eq!(error.code(), "package-cycle");
     assert_eq!(
         error.to_string(),
-        format!("packages {COMPONENT}, {UNITS} of root . form a cycle")
+        format!(
+            "packages {COMPONENT}, {UNITS} of root . form a cycle: \
+             {COMPONENT} -> {UNITS} -> {COMPONENT}"
+        )
     );
     assert_eq!(
         cycle(Err(error)),
@@ -1526,4 +1547,676 @@ fn a_root_binding_its_root_reaches_is_used() {
     let edits = json!({"root_bindings": [units_directory_binding(UNITS, Some("."))]});
     let (_dir, result) = resolve_edited(&edits);
     assert!(result.is_ok(), "{result:?}");
+}
+
+// ---- Paths from the root to a failure
+
+/// The path of an `unbound-iri` error. Panics, showing `result`, if it is anything else.
+fn unbound_via(result: Result<Resolution, ResolveError>) -> Vec<String> {
+    match result {
+        Err(ResolveError::UnboundIri { via, .. }) => via,
+        other => panic!("not unbound-iri: {other:?}"),
+    }
+}
+
+/// The owner and path of a `version-mismatch` error. Panics, showing `result`, if it is
+/// anything else.
+fn mismatch_via(result: Result<Resolution, ResolveError>) -> (String, Vec<String>) {
+    match result {
+        Err(ResolveError::VersionMismatch(details)) => (details.owner, details.via),
+        other => panic!("not version-mismatch: {other:?}"),
+    }
+}
+
+/// Root `.` uses component-library, which uses units-library, which uses the unbound
+/// meter-library.
+#[test]
+fn an_unbound_iri_names_the_packages_between_the_root_and_it() {
+    let (_dir, result) = resolve_edited(&units_using(&[METER]));
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{METER}, reached from root . through {COMPONENT} -> {UNITS}, has no binding and no \
+             provider-set entry"
+        )
+    );
+    assert_eq!(unbound_via(Err(error)), owned(&[COMPONENT, UNITS]));
+}
+
+/// meter-library is reached through component-library and units-library, and through
+/// gauge-library alone. The walk is breadth first, so it reaches it the short way first, though
+/// the long way starts with the root's first usage.
+#[test]
+fn the_path_to_a_failure_is_the_shortest_one() {
+    let mut edits = units_using(&[METER]);
+    edits["objects"] = gauge_using(&[METER]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(unbound_via(result), owned(&[GAUGE]));
+}
+
+#[test]
+fn every_walk_error_has_the_path() {
+    // The Git binding of gauge-library, with no stored content, used by units-library.
+    let mut edits = units_using(&[GAUGE]);
+    edits["objects"] = json!({GAUGE: null});
+    edits["tree"][".project.json"] = manifest("vehicle-model", "0.1.0", &[(COMPONENT, None)]);
+    let (_dir, result) = resolve_edited(&edits);
+    match result {
+        Err(ResolveError::UnavailableOrigin { iri, via, .. }) => {
+            assert_eq!(iri, GAUGE);
+            assert_eq!(via, owned(&[COMPONENT, UNITS]));
+        }
+        other => panic!("not unavailable-origin: {other:?}"),
+    }
+
+    // A live binding of meter-library, used by units-library, to a directory with no project.
+    let mut edits = units_using(&[METER]);
+    let mut bindings = freshness_base()["bindings"].clone();
+    bindings.as_array_mut().unwrap().push(json!({
+        "iri": METER,
+        "kind": "live",
+        "origin": {"path": METER_DIRECTORY},
+    }));
+    edits["bindings"] = bindings;
+    let (_dir, result) = resolve_edited(&edits);
+    let error = result.unwrap_err();
+    assert!(
+        error.to_string().contains(&format!(
+            "reached from root . through {COMPONENT} -> {UNITS}, holds no project"
+        )),
+        "{error}"
+    );
+    match error {
+        ResolveError::LivePackageMissing { via, .. } => {
+            assert_eq!(via, owned(&[COMPONENT, UNITS]));
+        }
+        other => panic!("not live-package-missing: {other:?}"),
+    }
+}
+
+/// The mismatch in component-library's tree is reached through the live package, and the one in
+/// the captured units-library through component-library and then units-library itself.
+#[test]
+fn a_version_mismatch_has_the_path_to_the_owner_of_its_list() {
+    let edits = json!({
+        "tree": {
+            "libs/component-library/.project.json":
+                manifest("component-library", "0.1.0", &[(UNITS, Some("0.2.0"))]),
+        },
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "libs/component-library uses {UNITS} at 0.2.0, and root . binds 0.1.0 (root . \
+             reaches it through {COMPONENT})"
+        )
+    );
+    assert_eq!(
+        mismatch_via(Err(error)),
+        ("libs/component-library".to_owned(), owned(&[COMPONENT]))
+    );
+
+    let edits = json!({
+        "tree": {
+            "vendor/units-library/.project.json":
+                manifest("units-library", "0.1.0", &[(GAUGE, Some("0.2.0"))]),
+        },
+    });
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        mismatch_via(result),
+        (UNITS.to_owned(), owned(&[COMPONENT, UNITS]))
+    );
+}
+
+/// The root's own tree has no path, even when the root is also a live package that a longer
+/// path reaches.
+#[test]
+fn a_version_mismatch_in_the_roots_tree_has_no_path() {
+    let mut edits = root_using_gauge_at("0.2.0");
+    edits["roots"] = json!([SECOND_ROOT]);
+    edits["tree"]["libs/component-library/.project.json"] =
+        manifest("component-library", "0.1.0", &[(GAUGE, Some("0.2.0"))]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(mismatch_via(result), (SECOND_ROOT.to_owned(), vec![]));
+}
+
+/// extra-library is a second live binding of component-library's directory, so two packages own
+/// its tree. The path goes through the one with the shorter path, and between equals, the first
+/// by IRI, whatever the order of the root's usages.
+#[test]
+fn a_tree_with_two_owners_has_the_shortest_path_first_by_iri() {
+    let mut bindings = freshness_base()["bindings"].clone();
+    bindings.as_array_mut().unwrap().push(json!({
+        "iri": EXTRA,
+        "kind": "live",
+        "origin": {"path": "libs/component-library"},
+    }));
+    let component = manifest("component-library", "0.1.0", &[(UNITS, Some("0.2.0"))]);
+    // Each entry is the root's usages, and the path to the tree the mismatch reports.
+    let cases: [(&[&str], &[&str]); 2] = [
+        (&[EXTRA, COMPONENT], &[COMPONENT]),
+        (&[GAUGE, EXTRA], &[EXTRA]),
+    ];
+    for (usages, expected) in cases {
+        let usages: Vec<(&str, Option<&str>)> = usages.iter().map(|iri| (*iri, None)).collect();
+        let mut edits = root_using(&usages);
+        edits["tree"]["libs/component-library/.project.json"] = component.clone();
+        edits["bindings"] = bindings.clone();
+        // gauge-library uses component-library, so that path is longer.
+        edits["objects"] = gauge_using(&[COMPONENT]);
+        let (_dir, result) = resolve_edited(&edits);
+        let (owner, via) = mismatch_via(result);
+        assert_eq!(owner, "libs/component-library");
+        assert_eq!(via, owned(expected), "{usages:?}");
+    }
+}
+
+// ---- Differences between closures
+
+/// The differences of a resolution that must succeed.
+fn differences(result: Result<Resolution, ResolveError>) -> Vec<Difference> {
+    match result {
+        Ok(resolution) => resolution.differences,
+        Err(error) => panic!("resolution failed: {error:?}"),
+    }
+}
+
+/// A captured copy of gauge-library at `vendor/gauge-copy`, for a root binding of
+/// [`TEST_RIG`].
+fn with_gauge_copy(edits: &mut Value) {
+    edits["tree"]["vendor/gauge-copy/.project.json"] = manifest("gauge-library", "0.1.0", &[]);
+    edits["root_bindings"] = json!([{
+        "root": TEST_RIG,
+        "iri": GAUGE,
+        "kind": "captured",
+        "origin": {"path": "vendor/gauge-copy"},
+    }]);
+}
+
+#[test]
+fn a_single_root_has_no_differences() {
+    let (_dir, result) = resolve_state(&freshness_base(), JsonLimits::default());
+    assert!(differences(result).is_empty());
+}
+
+/// [`TEST_RIG`] binds gauge-library to a copy, and `.` keeps the workspace binding.
+#[test]
+fn a_root_binding_to_another_package_is_a_difference() {
+    let mut edits = with_test_rig("0.1.0");
+    with_gauge_copy(&mut edits);
+    let (_dir, result) = resolve_edited(&edits);
+    let expected = Difference {
+        iri: GAUGE.to_owned(),
+        variants: vec![
+            Variant {
+                package: captured("objects/gauge-library", "0.1.0", vec![]),
+                roots: BTreeMap::from([(".".to_owned(), Choice::WorkspaceBinding)]),
+            },
+            Variant {
+                package: captured("vendor/gauge-copy", "0.1.0", vec![]),
+                roots: BTreeMap::from([(TEST_RIG.to_owned(), Choice::RootBinding)]),
+            },
+        ],
+    };
+    assert_eq!(differences(result), [expected]);
+}
+
+/// [`TEST_RIG`]'s root binding names the same directory as the workspace binding, so both
+/// closures record the same package.
+#[test]
+fn a_root_binding_to_the_same_package_is_no_difference() {
+    let mut edits = with_test_rig("0.1.0");
+    edits["root_bindings"] = json!([{
+        "root": TEST_RIG,
+        "iri": GAUGE,
+        "kind": "captured",
+        "origin": {"path": "objects/gauge-library"},
+    }]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert!(differences(result).is_empty());
+}
+
+/// Root `.` gets units-library from the workspace's provider set. [`TEST_RIG`] selects no set and
+/// binds it to its directory instead.
+#[test]
+fn a_root_selection_and_a_root_binding_cause_a_difference() {
+    let edits = json!({
+        "roots": [".", TEST_RIG],
+        "bindings": bindings_without_units(),
+        "tree": {
+            "apps/test-rig/.project.json": manifest("test-rig", "0.1.0", &[(UNITS, Some("0.1.0"))]),
+        },
+        "root_bindings": [units_directory_binding(UNITS, Some(TEST_RIG))],
+        "root_provider_sets": [{"root": TEST_RIG, "providerSet": null}],
+    });
+    let (_dir, result) = resolve_state(&providing_units(&edits), JsonLimits::default());
+    let differences = differences(result);
+    assert_eq!(differences.len(), 1, "{differences:?}");
+    assert_eq!(differences[0].iri, UNITS);
+    let variants = &differences[0].variants;
+    assert!(matches!(variants[0].package, Package::Provided { .. }));
+    assert_eq!(
+        variants[0].roots,
+        BTreeMap::from([(".".to_owned(), Choice::WorkspaceSelection)])
+    );
+    assert_eq!(
+        variants[1].roots,
+        BTreeMap::from([(TEST_RIG.to_owned(), Choice::RootBinding)])
+    );
+}
+
+/// Three roots: two keep the workspace binding of gauge-library and [`TEST_RIG`] binds a copy.
+/// Each variant lists every root that records it.
+#[test]
+fn a_variant_lists_every_root_that_records_it() {
+    let mut edits = with_test_rig("0.1.0");
+    with_gauge_copy(&mut edits);
+    edits["roots"] = json!([".", "apps/bench", TEST_RIG]);
+    edits["tree"]["apps/bench/.project.json"] =
+        manifest("bench", "0.1.0", &[(GAUGE, Some("0.1.0"))]);
+    let (_dir, result) = resolve_edited(&edits);
+    let differences = differences(result);
+    let roots: Vec<Vec<&str>> = differences[0]
+        .variants
+        .iter()
+        .map(|v| v.roots.keys().map(String::as_str).collect())
+        .collect();
+    assert_eq!(roots, [vec![".", "apps/bench"], vec![TEST_RIG]]);
+}
+
+/// units-library uses gauge-library at `0.1.0`. [`TEST_RIG`] binds gauge-library to a copy at
+/// `0.2.0` and overrides the usage. units-library's usage then has another result in each
+/// closure, but it is the same package, so only gauge-library differs.
+#[test]
+fn a_package_whose_usage_results_differ_is_no_difference() {
+    let mut edits = units_using(&[]);
+    edits["tree"]["vendor/units-library/.project.json"] =
+        manifest("units-library", "0.1.0", &[(GAUGE, Some("0.1.0"))]);
+    edits["roots"] = json!([".", TEST_RIG]);
+    edits["tree"]["apps/test-rig/.project.json"] = manifest(
+        "test-rig",
+        "0.1.0",
+        &[(UNITS, Some("0.1.0")), (GAUGE, Some("0.2.0"))],
+    );
+    edits["tree"]["vendor/gauge-copy/.project.json"] = manifest("gauge-library", "0.2.0", &[]);
+    edits["root_bindings"] = json!([{
+        "root": TEST_RIG,
+        "iri": GAUGE,
+        "kind": "captured",
+        "origin": {"path": "vendor/gauge-copy"},
+    }]);
+    edits["overrides"] = json!([override_json(UNITS, GAUGE, "0.1.0", "0.2.0")]);
+    let (_dir, result) = resolve_edited(&edits);
+    let differences = differences(result);
+    let iris: Vec<&str> = differences.iter().map(|d| d.iri.as_str()).collect();
+    assert_eq!(iris, [GAUGE]);
+}
+
+// ---- Version mismatches: every requirement (sources.md section 6, Diagnostics)
+
+/// The details of a `version-mismatch` error. Panics, showing `result`, if it is anything else.
+fn mismatch_details(result: Result<Resolution, ResolveError>) -> VersionMismatch {
+    match result {
+        Err(ResolveError::VersionMismatch(details)) => *details,
+        other => panic!("not version-mismatch: {other:?}"),
+    }
+}
+
+/// A requirement owned by `owner`, reached through `via`, at `constraint`, with `result`. A
+/// result of `None` is a mismatch.
+fn requirement(
+    owner: &str,
+    via: &[&str],
+    constraint: Option<&str>,
+    result: Option<UsageResult>,
+) -> UsageRequirement {
+    UsageRequirement {
+        owner: owner.to_owned(),
+        via: owned(via),
+        version_constraint: constraint.map(str::to_owned),
+        result,
+    }
+}
+
+/// Edits making component-library's tree use units-library at `constraint`.
+fn component_using_units_at(constraint: &str) -> Value {
+    json!({
+        "tree": {
+            "libs/component-library/.project.json":
+                manifest("component-library", "0.1.0", &[(UNITS, Some(constraint))]),
+        },
+    })
+}
+
+/// The stored gauge-library, using `usages`. The harness binds it as a captured path (decision
+/// D2).
+fn gauge_with(usages: &[(&str, Option<&str>)]) -> Value {
+    json!({GAUGE: {".project.json": manifest("gauge-library", "0.1.0", usages)}})
+}
+
+/// A diamond: component-library uses units-library at `0.2.0` and gauge-library at `0.1.0`, and
+/// `0.1.0` is bound. Both sides are named, each with the package the root reaches it through.
+/// component-library's tree comes before the captured gauge-library, so its usage is the first
+/// that fails.
+#[test]
+fn a_version_mismatch_names_both_sides_of_a_conflict() {
+    let mut edits = component_using_units_at("0.2.0");
+    edits["objects"] = gauge_with(&[(UNITS, Some("0.1.0"))]);
+    let (_dir, result) = resolve_edited(&edits);
+    let details = mismatch_details(result);
+    assert_eq!(details.owner, "libs/component-library");
+    assert_eq!(details.via, owned(&[COMPONENT]));
+    assert_eq!(details.iri, UNITS);
+    assert_eq!(details.chosen_by, Choice::WorkspaceBinding);
+    assert_eq!(
+        details.requirements,
+        [
+            requirement("libs/component-library", &[COMPONENT], Some("0.2.0"), None),
+            requirement(GAUGE, &[GAUGE], Some("0.1.0"), Some(UsageResult::Satisfied)),
+        ]
+    );
+}
+
+/// Here the captured gauge-library's usage fails and component-library's tree is satisfied. Trees
+/// still come first, so the failing usage isn't the first requirement.
+#[test]
+fn requirements_list_trees_before_captured_packages() {
+    let edits = json!({"objects": gauge_with(&[(UNITS, Some("0.2.0"))])});
+    let (_dir, result) = resolve_edited(&edits);
+    let details = mismatch_details(result);
+    assert_eq!(details.owner, GAUGE);
+    assert_eq!(details.via, owned(&[GAUGE]));
+    assert_eq!(
+        details.requirements,
+        [
+            requirement(
+                "libs/component-library",
+                &[COMPONENT],
+                Some("0.1.0"),
+                Some(UsageResult::Satisfied)
+            ),
+            requirement(GAUGE, &[GAUGE], Some("0.2.0"), None),
+        ]
+    );
+}
+
+/// Root `.` uses units-library with a constraint that isn't exact and with none, gauge-library's
+/// mismatch is overridden, and component-library's tree mismatches. Every usage of
+/// units-library is listed with its result, the root's tree first in path order.
+#[test]
+fn every_requirement_has_its_result() {
+    let mut edits = root_using(&[
+        (COMPONENT, Some("0.1.0")),
+        (GAUGE, Some("0.1.0")),
+        (UNITS, Some("^0.1.0")),
+        (UNITS, None),
+    ]);
+    edits["tree"]["libs/component-library/.project.json"] =
+        manifest("component-library", "0.1.0", &[(UNITS, Some("0.2.0"))]);
+    edits["objects"] = gauge_with(&[(UNITS, Some("0.3.0"))]);
+    edits["overrides"] = json!([override_json(GAUGE, UNITS, "0.3.0", "0.1.0")]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        mismatch_details(result).requirements,
+        [
+            requirement(".", &[], Some("^0.1.0"), Some(UsageResult::Unsupported)),
+            requirement(".", &[], None, Some(UsageResult::Unconstrained)),
+            requirement("libs/component-library", &[COMPONENT], Some("0.2.0"), None),
+            requirement(
+                GAUGE,
+                &[GAUGE],
+                Some("0.3.0"),
+                Some(UsageResult::Overridden)
+            ),
+        ]
+    );
+}
+
+/// component-library and gauge-library both use units-library at versions other than the bound
+/// `0.1.0`. The mismatch is reported at the first, and both are listed as mismatches.
+#[test]
+fn every_mismatch_of_the_iri_is_listed() {
+    let mut edits = component_using_units_at("0.2.0");
+    edits["objects"] = gauge_with(&[(UNITS, Some("0.3.0"))]);
+    let (_dir, result) = resolve_edited(&edits);
+    let details = mismatch_details(result);
+    assert_eq!(details.owner, "libs/component-library");
+    assert_eq!(
+        details.requirements,
+        [
+            requirement("libs/component-library", &[COMPONENT], Some("0.2.0"), None),
+            requirement(GAUGE, &[GAUGE], Some("0.3.0"), None),
+        ]
+    );
+}
+
+/// A usage of another IRI in the same lists isn't a requirement of units-library.
+#[test]
+fn requirements_name_only_the_mismatched_iri() {
+    let mut edits = component_using_units_at("0.2.0");
+    edits["tree"]["libs/component-library/.project.json"] = manifest(
+        "component-library",
+        "0.1.0",
+        &[(GAUGE, Some("0.1.0")), (UNITS, Some("0.2.0"))],
+    );
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(
+        mismatch_details(result).requirements,
+        [requirement(
+            "libs/component-library",
+            &[COMPONENT],
+            Some("0.2.0"),
+            None
+        )]
+    );
+}
+
+/// Root `.` binds units-library itself, so a root binding chose the version.
+#[test]
+fn a_root_binding_behind_the_bound_version_is_named() {
+    let mut edits = component_using_units_at("0.2.0");
+    edits["root_bindings"] = json!([units_directory_binding(UNITS, Some("."))]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(mismatch_details(result).chosen_by, Choice::RootBinding);
+}
+
+/// units-library comes from the workspace's provider set at `0.1.0`, then from the same set
+/// selected by root `.` itself.
+#[test]
+fn a_provider_set_behind_the_bound_version_is_named() {
+    let mut edits = component_using_units_at("0.2.0");
+    edits["bindings"] = bindings_without_units();
+    let (_dir, result) = resolve_state(&providing_units(&edits), JsonLimits::default());
+    assert_eq!(
+        mismatch_details(result).chosen_by,
+        Choice::WorkspaceSelection
+    );
+
+    edits["root_provider_sets"] = json!([{"root": ".", "providerSet": selection_of(&units_set())}]);
+    let (_dir, result) = resolve_state(&providing_units(&edits), JsonLimits::default());
+    assert_eq!(mismatch_details(result).chosen_by, Choice::RootSelection);
+}
+
+// ---- Package cycles: the entry and the way around (sources.md section 6, Diagnostics)
+
+/// The cycles of a `package-cycle` error. Panics, showing `result`, if it is anything else.
+fn cycles(result: Result<Resolution, ResolveError>) -> Vec<Cycle> {
+    match result {
+        Err(ResolveError::PackageCycle { cycles, .. }) => cycles,
+        other => panic!("not package-cycle: {other:?}"),
+    }
+}
+
+/// A cycle whose entry the root reaches through `via`, going around `path` from the entry.
+fn way(via: &[&str], path: &[&str]) -> Cycle {
+    Cycle {
+        via: owned(via),
+        path: owned(path),
+    }
+}
+
+/// The IRIs of `usages`, each without a constraint, for [`manifest`].
+fn unconstrained<'a>(usages: &[&'a str]) -> Vec<(&'a str, Option<&'a str>)> {
+    usages.iter().map(|iri| (*iri, None)).collect()
+}
+
+/// Edits giving root `.` and each library the usages listed for it, each without a constraint.
+/// component-library is live and units-library a captured path, as in the freshness base state.
+/// gauge-library is the stored captured package, and meter-library a captured path at
+/// [`METER_DIRECTORY`].
+fn graph(
+    root: &[&str],
+    component: &[&str],
+    units: &[&str],
+    gauge: &[&str],
+    meter: &[&str],
+) -> Value {
+    let mut bindings = freshness_base()["bindings"].clone();
+    bindings.as_array_mut().unwrap().push(json!({
+        "iri": METER,
+        "kind": "captured",
+        "origin": {"path": METER_DIRECTORY},
+    }));
+    let mut edits = root_using(&unconstrained(root));
+    let tree = &mut edits["tree"];
+    tree["libs/component-library/.project.json"] =
+        manifest("component-library", "0.1.0", &unconstrained(component));
+    tree["vendor/units-library/.project.json"] =
+        manifest("units-library", "0.1.0", &unconstrained(units));
+    tree[format!("{METER_DIRECTORY}/.project.json")] =
+        manifest("meter-library", "0.1.0", &unconstrained(meter));
+    edits["objects"] = gauge_using(gauge);
+    edits["bindings"] = bindings;
+    edits
+}
+
+/// The vector's cycle. Root `.` uses component-library, which uses units-library, which uses
+/// component-library again.
+#[test]
+fn a_package_cycle_names_its_cycle_from_the_entry() {
+    let (_dir, result, _) = resolve_case("package-cycle");
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "packages {COMPONENT}, {UNITS} of root . form a cycle: \
+             {COMPONENT} -> {UNITS} -> {COMPONENT}"
+        )
+    );
+    assert_eq!(cycles(Err(error)), [way(&[], &[COMPONENT, UNITS])]);
+}
+
+/// The root uses only units-library, so it is nearer than component-library, whose IRI comes
+/// first.
+#[test]
+fn the_entry_is_the_member_nearest_the_root() {
+    let edits = graph(&[UNITS], &[UNITS], &[COMPONENT], &[], &[]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycles(result), [way(&[], &[UNITS, COMPONENT])]);
+}
+
+/// The root uses gauge-library before component-library, so both are as near and the walk
+/// reaches gauge-library first. The entry is still the first by IRI.
+#[test]
+fn among_members_as_near_the_entry_is_the_first_by_iri() {
+    let edits = graph(&[GAUGE, COMPONENT], &[GAUGE], &[], &[COMPONENT], &[]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycles(result), [way(&[], &[COMPONENT, GAUGE])]);
+}
+
+/// The root of `libs/component-library` is the live package component-library, which the walk
+/// reaches through units-library. So units-library is nearer, and is the entry.
+#[test]
+fn a_root_that_is_on_its_own_cycle_is_entered_from_the_root() {
+    let mut edits = units_using(&[COMPONENT]);
+    edits["roots"] = json!([SECOND_ROOT]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycles(result), [way(&[], &[UNITS, COMPONENT])]);
+}
+
+#[test]
+fn a_package_that_uses_itself_has_a_way_around_of_one() {
+    let captured = graph(&[COMPONENT], &[UNITS], &[UNITS], &[], &[]);
+    let (_dir, result) = resolve_edited(&captured);
+    assert_eq!(cycles(result), [way(&[COMPONENT], &[UNITS])]);
+
+    let live = graph(&[COMPONENT], &[COMPONENT], &[], &[], &[]);
+    let (_dir, result) = resolve_edited(&live);
+    assert_eq!(cycles(result), [way(&[], &[COMPONENT])]);
+}
+
+/// The root reaches gauge-library through component-library and units-library, and
+/// gauge-library and meter-library use each other.
+#[test]
+fn a_cycle_reached_through_a_chain_names_the_path_to_its_entry() {
+    let edits = graph(&[COMPONENT], &[UNITS], &[GAUGE], &[METER], &[GAUGE]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycles(result), [way(&[COMPONENT, UNITS], &[GAUGE, METER])]);
+}
+
+/// units-library uses gauge-library, which uses meter-library, which uses units-library.
+#[test]
+fn a_three_package_cycle_goes_all_the_way_around() {
+    let edits = graph(&[COMPONENT], &[UNITS], &[GAUGE], &[METER], &[UNITS]);
+    let (_dir, result) = resolve_edited(&edits);
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "packages {GAUGE}, {METER}, {UNITS} of root . form a cycle: \
+             {UNITS} -> {GAUGE} -> {METER} -> {UNITS}"
+        )
+    );
+    assert_eq!(
+        cycles(Err(error)),
+        [way(&[COMPONENT], &[UNITS, GAUGE, METER])]
+    );
+}
+
+/// From units-library, the way through gauge-library comes first in usage order but is longer
+/// than the way through meter-library alone.
+#[test]
+fn the_way_around_is_the_shortest_in_the_component() {
+    let edits = graph(&[COMPONENT], &[UNITS], &[GAUGE, METER], &[METER], &[UNITS]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycles(result), [way(&[COMPONENT], &[UNITS, METER])]);
+}
+
+/// units-library uses meter-library before gauge-library, and both use units-library. The two
+/// ways around are as short, so the first in usage order is named, not the first by IRI.
+#[test]
+fn among_ways_as_short_the_first_in_usage_order_is_named() {
+    let edits = graph(&[COMPONENT], &[UNITS], &[METER, GAUGE], &[UNITS], &[UNITS]);
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(cycles(result), [way(&[COMPONENT], &[UNITS, METER])]);
+}
+
+/// component-library uses itself, and gauge-library and units-library use each other. The root
+/// uses gauge-library first, but the cycles are in the order of their entries' IRIs.
+#[test]
+fn each_component_names_one_cycle_in_order_of_its_entry() {
+    let edits = graph(
+        &[GAUGE, COMPONENT],
+        &[COMPONENT, UNITS],
+        &[GAUGE],
+        &[UNITS],
+        &[],
+    );
+    let (_dir, result) = resolve_edited(&edits);
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "packages {COMPONENT}, {GAUGE}, {UNITS} of root . form a cycle: \
+             {COMPONENT} -> {COMPONENT}; {GAUGE} -> {UNITS} -> {GAUGE}"
+        )
+    );
+    assert_eq!(
+        cycles(Err(error)),
+        [way(&[], &[COMPONENT]), way(&[], &[GAUGE, UNITS])]
+    );
 }

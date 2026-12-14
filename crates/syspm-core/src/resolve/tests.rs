@@ -52,16 +52,16 @@ fn sources(dir: &Path, roots: &[&str], bindings: &[Value], root_bindings: &[Valu
     read_sources_file(&path, JsonLimits::default()).unwrap()
 }
 
-/// A requirement on `resource` with `constraint`.
-fn requirement(resource: &str, constraint: Option<&str>) -> Requirement {
-    Requirement {
+/// A declared usage of `resource` with `constraint`.
+fn declared(resource: &str, constraint: Option<&str>) -> DeclaredUsage {
+    DeclaredUsage {
         resource: resource.to_owned(),
         version_constraint: constraint.map(str::to_owned),
     }
 }
 
 /// A tree with `usages`, and with `version` if it is a live package.
-fn tree(usages: Vec<Requirement>, version: Option<&str>) -> WalkTree {
+fn tree(usages: Vec<DeclaredUsage>, version: Option<&str>) -> WalkTree {
     WalkTree {
         usages,
         version: version.map(str::to_owned),
@@ -92,8 +92,8 @@ fn records_the_root_tree_and_each_live_and_captured_package() {
     let walk = walk(dir.path(), &sources, None, ".").unwrap();
 
     let expected_trees = map(vec![
-        (".", tree(vec![requirement(A, Some("1.0.0"))], None)),
-        ("libs/a", tree(vec![requirement(B, None)], Some("1.0.0"))),
+        (".", tree(vec![declared(A, Some("1.0.0"))], None)),
+        ("libs/a", tree(vec![declared(B, None)], Some("1.0.0"))),
     ]);
     let expected_packages = map(vec![
         (
@@ -131,8 +131,8 @@ fn a_root_that_is_also_a_live_package_is_one_tree_with_a_version() {
     let walk = walk(dir.path(), &sources, None, "libs/a").unwrap();
 
     let expected = map(vec![
-        ("libs/a", tree(vec![requirement(B, None)], Some("1.0.0"))),
-        ("libs/b", tree(vec![requirement(A, None)], Some("2.0.0"))),
+        ("libs/a", tree(vec![declared(B, None)], Some("1.0.0"))),
+        ("libs/b", tree(vec![declared(A, None)], Some("2.0.0"))),
     ]);
     assert_eq!(walk.trees, expected);
 }
@@ -162,10 +162,10 @@ fn identical_usages_are_kept_once_in_first_order() {
     let walk = walk(dir.path(), &sources, None, ".").unwrap();
 
     let expected = vec![
-        requirement(A, Some("1.0.0")),
-        requirement(B, None),
-        requirement(A, Some("2.0.0")),
-        requirement(A, None),
+        declared(A, Some("1.0.0")),
+        declared(B, None),
+        declared(A, Some("2.0.0")),
+        declared(A, None),
     ];
     assert_eq!(walk.trees["."].usages, expected);
 }
@@ -286,6 +286,11 @@ fn graph<'a>(edges: &[(&'a str, &[&'a str])]) -> BTreeMap<&'a str, Vec<&'a str>>
         .collect()
 }
 
+/// Every package on a cycle in `graph`, from all its components.
+fn members<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> BTreeSet<&'a str> {
+    cycle_components(graph).into_iter().flatten().collect()
+}
+
 /// A set of the packages `items`.
 fn set<'a>(items: &[&'a str]) -> BTreeSet<&'a str> {
     items.iter().copied().collect()
@@ -293,28 +298,28 @@ fn set<'a>(items: &[&'a str]) -> BTreeSet<&'a str> {
 
 #[test]
 fn an_empty_graph_has_no_cycle() {
-    assert_eq!(cycle_members(&BTreeMap::new()), BTreeSet::new());
+    assert_eq!(members(&BTreeMap::new()), BTreeSet::new());
 }
 
 #[test]
 fn a_chain_and_a_diamond_have_no_cycle() {
     let chain = graph(&[(A, &[B]), (B, &[C]), (C, &[])]);
-    assert_eq!(cycle_members(&chain), BTreeSet::new());
+    assert_eq!(members(&chain), BTreeSet::new());
     let diamond = graph(&[(A, &[B, C]), (B, &[C]), (C, &[])]);
-    assert_eq!(cycle_members(&diamond), BTreeSet::new());
+    assert_eq!(members(&diamond), BTreeSet::new());
 }
 
 #[test]
 fn a_package_that_uses_itself_is_on_a_cycle() {
     let g = graph(&[(A, &[A, B]), (B, &[])]);
-    assert_eq!(cycle_members(&g), set(&[A]));
+    assert_eq!(members(&g), set(&[A]));
 }
 
 /// A uses B, B uses C, and C uses A, so every package is on the cycle.
 #[test]
 fn every_package_of_a_cycle_of_three_is_on_it() {
     let g = graph(&[(A, &[B]), (B, &[C]), (C, &[A])]);
-    assert_eq!(cycle_members(&g), set(&[A, B, C]));
+    assert_eq!(members(&g), set(&[A, B, C]));
 }
 
 /// A leads into the cycle of B and C, and C leads out of it to D. Neither A nor D is on the cycle.
@@ -323,7 +328,7 @@ fn every_package_of_a_cycle_of_three_is_on_it() {
 fn packages_leading_into_or_out_of_a_cycle_are_not_on_it() {
     const D: &str = "https://example.invalid/d";
     let g = graph(&[(A, &[B]), (B, &[C]), (C, &[B, D]), (D, &[])]);
-    assert_eq!(cycle_members(&g), set(&[B, C]));
+    assert_eq!(members(&g), set(&[B, C]));
 }
 
 /// A and B use each other, and C uses itself and A. These are two separate components and both
@@ -331,14 +336,17 @@ fn packages_leading_into_or_out_of_a_cycle_are_not_on_it() {
 #[test]
 fn separate_cycles_are_all_reported() {
     let g = graph(&[(A, &[B]), (B, &[A]), (C, &[C, A])]);
-    assert_eq!(cycle_members(&g), set(&[A, B, C]));
+    assert_eq!(members(&g), set(&[A, B, C]));
+    let mut components = cycle_components(&g);
+    components.sort();
+    assert_eq!(components, [vec![A, B], vec![C]]);
 }
 
 /// A cycle reached a second time, by another path, is found once and kept whole.
 #[test]
 fn a_cycle_reached_twice_is_kept_whole() {
     let g = graph(&[(A, &[B, C]), (B, &[C]), (C, &[B])]);
-    assert_eq!(cycle_members(&g), set(&[B, C]));
+    assert_eq!(members(&g), set(&[B, C]));
 }
 
 /// Builds a graph of the packages `names`, each using the next. If `closed`, the last also uses
@@ -364,7 +372,26 @@ fn long_graph(names: &[String], closed: bool) -> BTreeMap<&str, Vec<&str>> {
 #[test]
 fn a_long_chain_and_a_long_cycle_do_not_overflow_the_stack() {
     let names: Vec<String> = (0..100_000).map(|i| format!("p{i:06}")).collect();
-    assert_eq!(cycle_members(&long_graph(&names, false)), BTreeSet::new());
-    let cycle = cycle_members(&long_graph(&names, true));
+    assert_eq!(members(&long_graph(&names, false)), BTreeSet::new());
+    let closed = long_graph(&names, true);
+    let cycle = members(&closed);
     assert_eq!(cycle.len(), names.len());
+    assert_eq!(way_around(&closed, &cycle, &names[0]).len(), names.len());
+}
+
+/// Each package of a chain from the root is one deeper than the one before, and the depths of a
+/// chain as long as the long graph's are worked out without recursion.
+#[test]
+fn depths_count_the_packages_between_the_root_and_each_package() {
+    let names: Vec<String> = (0..100_000).map(|i| format!("p{i:06}")).collect();
+    // The root uses the first, and each later one is reached from the one before. Listing them
+    // last first makes `depths` climb the whole chain from its first key.
+    let reached_from: BTreeMap<String, Option<String>> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| (name.clone(), i.checked_sub(1).map(|j| names[j].clone())))
+        .collect();
+    let depths = depths(&reached_from);
+    assert_eq!(depths[names[0].as_str()], 0);
+    assert_eq!(depths[names[99_999].as_str()], 99_999);
 }
