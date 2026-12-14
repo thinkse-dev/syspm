@@ -127,6 +127,15 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   checked by version until content digests are computed. Package cycles,
   unused overrides and unused root bindings are refused. Nothing writes the
   lock yet.
+- Reports what a user needs to find the cause of a failed resolution, following
+  the Diagnostics part of [specs/sources.md](specs/sources.md) section 6. A
+  failure found while walking or checking results names the packages between
+  the root and the failure. A version mismatch also names what chose the bound
+  version and every usage of the IRI in the closure. A package cycle names one
+  cycle for each group of packages on a cycle, with the path to where the root
+  enters it. A successful resolution lists each IRI whose package differs
+  between closures, with the root binding or root selection behind each root's
+  package.
 - Uses **Unicode 18.0.0** for NFC and for unassigned code points, as
   [specs/included-tree.md](specs/included-tree.md) section 3 requires an
   implementation to document. The data comes from `unicode-normalization`

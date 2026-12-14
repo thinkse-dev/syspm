@@ -1,5 +1,5 @@
 {
-  "_comment": "Path-only resolution vectors (docs/specs/sources.md section 6). Each case's 'state' is a whole workspace, in the keys of the freshness base state (tree, roots, bindings, root_bindings, overrides, provider_set, root_provider_sets), with no Git or archive origin. 'expected' is either {'closures': ...}, every closure in the shape of docs/specs/lock.md sections 2-6 and in its section 9 order, without the digests of captured packages, or {'error': code}. Written by hand.",
+  "_comment": "Path-only resolution vectors (docs/specs/sources.md section 6). Each case's 'state' is a whole workspace, in the keys of the freshness base state (tree, roots, bindings, root_bindings, overrides, provider_set, root_provider_sets), with no Git or archive origin. 'expected' is either {'closures': ..., 'differences': ...} or {'error': code, 'detail'?: ...}. 'closures' holds every closure in the shape of docs/specs/lock.md sections 2-6 and in its section 9 order, without the digests of captured packages. 'differences' is the differences report of section 6 Diagnostics, each variant giving its roots and the input that chose its package there; the package is the first root's record of it. 'detail' is what Diagnostics says the failure names, given for walk failures, version-mismatch and package-cycle. Written by hand.",
   "cases": [
     {
       "name": "journey",
@@ -161,7 +161,8 @@
               }
             }
           }
-        }
+        },
+        "differences": []
       }
     },
     {
@@ -336,7 +337,8 @@
               }
             }
           }
-        }
+        },
+        "differences": []
       }
     },
     {
@@ -424,7 +426,36 @@
         "root_provider_sets": []
       },
       "expected": {
-        "error": "version-mismatch"
+        "error": "version-mismatch",
+        "detail": {
+          "root": ".",
+          "owner": "libs/lib-a",
+          "via": [
+            "https://example.invalid/syspm-experiment/lib-a.kpar"
+          ],
+          "iri": "https://example.invalid/syspm-experiment/shared-units.kpar",
+          "constraint": "1.4.0",
+          "bound": "2.0.0",
+          "chosenBy": "workspaceBinding",
+          "requirements": [
+            {
+              "owner": "libs/lib-a",
+              "via": [
+                "https://example.invalid/syspm-experiment/lib-a.kpar"
+              ],
+              "versionConstraint": "1.4.0",
+              "result": "mismatch"
+            },
+            {
+              "owner": "https://example.invalid/syspm-experiment/lib-b.kpar",
+              "via": [
+                "https://example.invalid/syspm-experiment/lib-b.kpar"
+              ],
+              "versionConstraint": "2.0.0",
+              "result": "satisfied"
+            }
+          ]
+        }
       }
     },
     {
@@ -482,7 +513,23 @@
         "root_provider_sets": []
       },
       "expected": {
-        "error": "package-cycle"
+        "error": "package-cycle",
+        "detail": {
+          "root": ".",
+          "packages": [
+            "https://example.invalid/syspm-experiment/left-lib.kpar",
+            "https://example.invalid/syspm-experiment/right-lib.kpar"
+          ],
+          "cycles": [
+            {
+              "via": [],
+              "path": [
+                "https://example.invalid/syspm-experiment/right-lib.kpar",
+                "https://example.invalid/syspm-experiment/left-lib.kpar"
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -643,7 +690,8 @@
               }
             }
           }
-        }
+        },
+        "differences": []
       }
     },
     {
@@ -792,7 +840,24 @@
               }
             }
           }
-        }
+        },
+        "differences": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "variants": [
+              {
+                "roots": {
+                  "apps/test-rig": "rootBinding"
+                }
+              },
+              {
+                "roots": {
+                  "apps/vehicle": "workspaceBinding"
+                }
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -996,7 +1061,8 @@
               }
             }
           }
-        }
+        },
+        "differences": []
       }
     },
     {
@@ -1189,6 +1255,352 @@
               }
             }
           }
+        },
+        "differences": []
+      }
+    },
+    {
+      "name": "combined-roots",
+      "shows": "a combined root: app-c uses app-a and app-b, which use lib at 1.0.0 and 2.0.0, with 1.0.0 bound. Both requirements are named, each with its path",
+      "state": {
+        "tree": {
+          "app-a/.project.json": {
+            "json": {
+              "name": "app-a",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/lib.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "app-b/.project.json": {
+            "json": {
+              "name": "app-b",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/lib.kpar",
+                  "versionConstraint": "2.0.0"
+                }
+              ]
+            }
+          },
+          "app-c/.project.json": {
+            "json": {
+              "name": "app-c",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/app-a.kpar",
+                  "versionConstraint": "1.0.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/app-b.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "libs/lib-1.0.0/.project.json": {
+            "json": {
+              "name": "lib",
+              "version": "1.0.0",
+              "usage": []
+            }
+          }
+        },
+        "roots": [
+          "app-c"
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/app-a.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "app-a"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/app-b.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "app-b"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "libs/lib-1.0.0"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "error": "version-mismatch",
+        "detail": {
+          "root": "app-c",
+          "owner": "app-b",
+          "via": [
+            "https://example.invalid/syspm-experiment/app-b.kpar"
+          ],
+          "iri": "https://example.invalid/syspm-experiment/lib.kpar",
+          "constraint": "2.0.0",
+          "bound": "1.0.0",
+          "chosenBy": "workspaceBinding",
+          "requirements": [
+            {
+              "owner": "app-a",
+              "via": [
+                "https://example.invalid/syspm-experiment/app-a.kpar"
+              ],
+              "versionConstraint": "1.0.0",
+              "result": "satisfied"
+            },
+            {
+              "owner": "app-b",
+              "via": [
+                "https://example.invalid/syspm-experiment/app-b.kpar"
+              ],
+              "versionConstraint": "2.0.0",
+              "result": "mismatch"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unbound-iri-path",
+      "shows": "missing-lib is reached through zeta-lib and through alpha-lib, both at the same depth. The path goes through zeta-lib, the root's first usage, not alpha-lib, the first by IRI",
+      "state": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/zeta-lib.kpar"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/alpha-lib.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/alpha-lib/.project.json": {
+            "json": {
+              "name": "alpha-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/missing-lib.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/helper-lib/.project.json": {
+            "json": {
+              "name": "helper-lib",
+              "version": "1.0.0",
+              "usage": []
+            }
+          },
+          "vendor/zeta-lib/.project.json": {
+            "json": {
+              "name": "zeta-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/helper-lib.kpar"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/missing-lib.kpar"
+                }
+              ]
+            }
+          }
+        },
+        "roots": [
+          "."
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/alpha-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/alpha-lib"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/helper-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/helper-lib"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/zeta-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/zeta-lib"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "error": "unbound-iri",
+        "detail": {
+          "root": ".",
+          "iri": "https://example.invalid/syspm-experiment/missing-lib.kpar",
+          "via": [
+            "https://example.invalid/syspm-experiment/zeta-lib.kpar"
+          ]
+        }
+      }
+    },
+    {
+      "name": "cycle-entries",
+      "shows": "Two cycles: a-lib and b-lib use each other, and c-lib, reached through d-lib, uses itself. The root uses b-lib first, but a-lib is the entry, first by IRI at the same depth",
+      "state": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/b-lib.kpar"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/a-lib.kpar"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/d-lib.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/a-lib/.project.json": {
+            "json": {
+              "name": "a-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/b-lib.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/b-lib/.project.json": {
+            "json": {
+              "name": "b-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/a-lib.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/c-lib/.project.json": {
+            "json": {
+              "name": "c-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/c-lib.kpar"
+                }
+              ]
+            }
+          },
+          "vendor/d-lib/.project.json": {
+            "json": {
+              "name": "d-lib",
+              "version": "1.0.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/c-lib.kpar"
+                }
+              ]
+            }
+          }
+        },
+        "roots": [
+          "."
+        ],
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/a-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/a-lib"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/b-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/b-lib"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/c-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/c-lib"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/d-lib.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/d-lib"
+            }
+          }
+        ],
+        "root_bindings": [],
+        "overrides": [],
+        "provider_set": null,
+        "root_provider_sets": []
+      },
+      "expected": {
+        "error": "package-cycle",
+        "detail": {
+          "root": ".",
+          "packages": [
+            "https://example.invalid/syspm-experiment/a-lib.kpar",
+            "https://example.invalid/syspm-experiment/b-lib.kpar",
+            "https://example.invalid/syspm-experiment/c-lib.kpar"
+          ],
+          "cycles": [
+            {
+              "via": [],
+              "path": [
+                "https://example.invalid/syspm-experiment/a-lib.kpar",
+                "https://example.invalid/syspm-experiment/b-lib.kpar"
+              ]
+            },
+            {
+              "via": [
+                "https://example.invalid/syspm-experiment/d-lib.kpar"
+              ],
+              "path": [
+                "https://example.invalid/syspm-experiment/c-lib.kpar"
+              ]
+            }
+          ]
         }
       }
     }

@@ -22,6 +22,7 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
@@ -33,6 +34,47 @@ const SOURCES_FILE: &str = ".project-sources.json";
 pub struct Resolution {
     /// One closure for each listed root, keyed by the root's path.
     pub closures: BTreeMap<String, Closure>,
+    /// Each IRI that resolves to different packages in different closures, in UTF-8 order of the
+    /// IRI (sources.md section 6).
+    pub differences: Vec<Difference>,
+}
+
+/// An IRI that two or more closures record as different packages (sources.md section 6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Difference {
+    /// The IRI.
+    pub iri: String,
+    /// The packages recorded for it, at least two, in the order of the first root recording
+    /// each.
+    pub variants: Vec<Variant>,
+}
+
+/// One of the packages recorded for an IRI, and the closures that record it.
+///
+/// Two closures record the same package when it has the same kind, source, origin, version and
+/// digest, and the same usages by resource and constraint (lock.md section 8). Results may
+/// differ, since they depend on the versions each closure binds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variant {
+    /// The package, as the first root recording it records it.
+    pub package: Package,
+    /// Each root whose closure records this package, with the input that chose it there.
+    pub roots: BTreeMap<String, Choice>,
+}
+
+/// The input that chose a closure's package for an IRI. A difference always involves a root
+/// binding or a root selection (sources.md section 2): where every closure uses the workspace's
+/// inputs, they record the same package.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// The workspace binding for the IRI.
+    WorkspaceBinding,
+    /// The root's own binding for the IRI. It is in the closure's `bindings`.
+    RootBinding,
+    /// The workspace's provider-set selection.
+    WorkspaceSelection,
+    /// The root's own provider-set selection. It is the closure's `provider_set`.
+    RootSelection,
 }
 
 /// The trees and packages one root reaches, and the inputs that chose them (lock.md section 1).
@@ -212,45 +254,67 @@ pub enum ResolveError {
         source: ReadManifestError,
     },
     /// The walk from a root reached an IRI with no effective binding and no provider-set entry.
-    #[error("{iri}, reached from root {root}, has no binding and no provider-set entry")]
-    UnboundIri { root: String, iri: String },
+    ///
+    /// In this variant and the next four, `via` is the path from the root to `iri`: the packages
+    /// the walk went through, in order. The root uses the first, each uses the next, and the last
+    /// uses `iri`. It is empty when the root uses `iri` itself.
+    #[error(
+        "{iri}, reached from root {root}{}, has no binding and no provider-set entry",
+        through(via)
+    )]
+    UnboundIri {
+        root: String,
+        iri: String,
+        via: Vec<String>,
+    },
     /// The walk from a root reached a live binding whose directory holds no project.
     #[error(
-        "{}, the live binding of {iri} for root {root}, holds no project",
-        path.display()
+        "{}, the live binding of {iri}, reached from root {root}{}, holds no project",
+        path.display(),
+        through(via)
     )]
     LivePackageMissing {
         root: String,
         iri: String,
+        via: Vec<String>,
         path: PathBuf,
     },
     /// The walk from a root reached a binding whose content can't be obtained. For now that means
     /// a Git or archive origin, which syspm doesn't read yet, or a captured path with no project.
-    #[error("cannot obtain the content of {iri}, reached from root {root}")]
-    UnavailableOrigin { root: String, iri: String },
+    #[error(
+        "cannot obtain the content of {iri}, reached from root {root}{}",
+        through(via)
+    )]
+    UnavailableOrigin {
+        root: String,
+        iri: String,
+        via: Vec<String>,
+    },
     /// The walk from a root reached a bound package whose project manifest could not be read, or
     /// is invalid.
-    #[error("invalid project manifest for {iri}, reached from root {root}")]
+    #[error(
+        "invalid project manifest for {iri}, reached from root {root}{}",
+        through(via)
+    )]
     InvalidPackageManifest {
         root: String,
         iri: String,
+        via: Vec<String>,
         source: ReadManifestError,
     },
-    /// A usage has an exact constraint that the version bound for `root` doesn't meet, and no
-    /// override accepts it. `owner` is whose usage list it's in: a tree's path, or a captured
-    /// package's IRI.
-    #[error("{owner} uses {iri} at {constraint}, and root {root} binds {bound}")]
-    VersionMismatch {
-        root: String,
-        owner: String,
-        iri: String,
-        constraint: String,
-        bound: String,
-    },
+    /// A usage has an exact constraint that the version its root binds doesn't meet, and no
+    /// override accepts it. Boxed, because its details are the largest of any variant.
+    #[error("{0}")]
+    VersionMismatch(Box<VersionMismatch>),
     /// Packages in the closure of `root` form a cycle, or a package uses itself. `packages` lists
-    /// every package on any cycle in the closure, sorted.
-    #[error("packages {} of root {root} form a cycle", packages.join(", "))]
-    PackageCycle { root: String, packages: Vec<String> },
+    /// every package on any cycle in the closure, sorted. `cycles` has one cycle for each
+    /// strongly connected component that is a cycle, in the order of their entries' IRIs.
+    #[error("packages {} of root {root} form a cycle: {}", packages.join(", "), list_cycles(cycles))]
+    PackageCycle {
+        root: String,
+        packages: Vec<String>,
+        cycles: Vec<Cycle>,
+    },
     /// An override applies in no root's closure. `overrides` lists every unused one, in
     /// sources-file order.
     #[error("overrides that apply in no closure: {}", list_overrides(overrides))]
@@ -284,12 +348,111 @@ impl ResolveError {
             Self::LivePackageMissing { .. } => "live-package-missing",
             Self::UnavailableOrigin { .. } => "unavailable-origin",
             Self::InvalidPackageManifest { .. } => "invalid-package-manifest",
-            Self::VersionMismatch { .. } => "version-mismatch",
+            Self::VersionMismatch(_) => "version-mismatch",
             Self::PackageCycle { .. } => "package-cycle",
             Self::UnusedOverride { .. } => "unused-override",
             Self::UnusedRootBinding { .. } => "unused-root-binding",
         }
     }
+}
+
+/// The details of a [`ResolveError::VersionMismatch`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionMismatch {
+    /// The root whose closure has the mismatch.
+    pub root: String,
+    /// Whose usage list it's in: a tree's path, or a captured package's IRI.
+    pub owner: String,
+    /// The path from the root to the owner, as for [`ResolveError::UnboundIri`], ending with the
+    /// package that owns the list. Empty when the list is the root's own tree. When several live
+    /// packages share the tree, it goes through the one with the shortest path, the first by IRI
+    /// among equals.
+    pub via: Vec<String>,
+    /// The used IRI.
+    pub iri: String,
+    /// The constraint as written.
+    pub constraint: String,
+    /// The version the root binds for `iri`.
+    pub bound: String,
+    /// What chose the version bound to `iri`.
+    pub chosen_by: Choice,
+    /// Every usage of `iri` in the closure: trees in path order, then captured packages in IRI
+    /// order. The usage at fault is among them.
+    pub requirements: Vec<UsageRequirement>,
+}
+
+impl fmt::Display for VersionMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            root,
+            owner,
+            via,
+            iri,
+            constraint,
+            bound,
+            ..
+        } = self;
+        write!(
+            f,
+            "{owner} uses {iri} at {constraint}, and root {root} binds {bound}"
+        )?;
+        if !via.is_empty() {
+            write!(f, " (root {root} reaches it{})", through(via))?;
+        }
+        Ok(())
+    }
+}
+
+/// A usage of the mismatched IRI, for [`VersionMismatch::requirements`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageRequirement {
+    /// Whose usage list it's in: a tree's path, or a captured package's IRI, as for
+    /// [`VersionMismatch::owner`].
+    pub owner: String,
+    /// The path from the root to the owner, as for [`VersionMismatch::via`].
+    pub via: Vec<String>,
+    /// The constraint as written, if any.
+    pub version_constraint: Option<String>,
+    /// The usage's result, or `None` when the bound version doesn't meet it.
+    pub result: Option<UsageResult>,
+}
+
+/// One cycle of a package-cycle error, from its entry (sources.md section 6, Diagnostics). The
+/// entry is the member of its component with the shortest path from the root, the first by IRI
+/// among equals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cycle {
+    /// The packages between the root and the entry, as for a walk error. Empty when the root
+    /// uses the entry itself.
+    pub via: Vec<String>,
+    /// The way around, from the entry. Each package uses the next, and the last uses the entry.
+    /// It is a shortest way, and the first compared usage by usage among equals. A package that
+    /// uses itself is a way of one.
+    pub path: Vec<String>,
+}
+
+/// The packages between a root and a failure, for an error message: " through a -> b", or nothing
+/// when there are none.
+fn through(via: &[String]) -> String {
+    if via.is_empty() {
+        String::new()
+    } else {
+        format!(" through {}", via.join(" -> "))
+    }
+}
+
+/// Each of `cycles` for an error message, as its way around and back to the entry:
+/// "a -> b -> a", separated by "; ".
+fn list_cycles(cycles: &[Cycle]) -> String {
+    cycles
+        .iter()
+        .map(|cycle| {
+            let mut way = cycle.path.clone();
+            way.extend(cycle.path.first().cloned());
+            way.join(" -> ")
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Lists overrides for an error message, as "iri for owner" joined by commas.
@@ -348,20 +511,25 @@ pub fn resolve(workspace: &Path, limits: JsonLimits) -> Result<Resolution, Resol
 
     // Step 6. Roots go in UTF-8 order, so a mismatch is reported in the first root that has one.
     let mut closures = BTreeMap::new();
-    for (root, walk) in walks {
+    for (&root, walk) in &walks {
         closures.insert(root.to_owned(), closure_of(&sources, root, walk)?);
     }
 
     // Step 7, only once every root's results are checked.
-    for (root, closure) in &closures {
-        check_cycles(root, closure)?;
+    // Both maps are in root order, so each closure meets its own walk.
+    for ((root, closure), walk) in closures.iter().zip(walks.values()) {
+        check_cycles(root, closure, &walk.reached_from)?;
     }
 
     // Step 8. Unused overrides are reported before unused root bindings.
     check_unused_overrides(&sources.overrides, &closures)?;
     check_unused_root_bindings(&sources.root_bindings, &closures)?;
 
-    Ok(Resolution { closures })
+    let differences = differences(&sources, &closures);
+    Ok(Resolution {
+        closures,
+        differences,
+    })
 }
 
 /// The listed roots in UTF-8 byte order, which is the order section 6 checks them in.
@@ -583,11 +751,11 @@ fn check_ambiguity(
 
 // The walk records what it finds before step 6 works out each usage's result, which can only
 // happen once every root is walked. These types mirror `Tree` and `Package`, with a
-// `Requirement` where those have a `Usage`.
+// `DeclaredUsage` where those have a `Usage`.
 
 /// A usage as written in its manifest, before step 6 gives it a result.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Requirement {
+struct DeclaredUsage {
     /// The IRI of the used project.
     resource: String,
     /// The constraint as written, if any.
@@ -601,13 +769,31 @@ struct Walk {
     trees: BTreeMap<String, WalkTree>,
     /// Every package reached, keyed by usage IRI.
     packages: BTreeMap<String, WalkPackage>,
+    /// For each package reached, the package whose usage the walk followed to it first, or
+    /// `None` if that was a usage of the root. Following these back gives a shortest path from
+    /// the root, since the walk is breadth first.
+    reached_from: BTreeMap<String, Option<String>>,
+}
+
+/// The path from the root to a usage of `from`'s list: the packages the walk went through to
+/// reach `from`, then `from` itself. Empty when `from` is `None`, the root.
+fn via(reached_from: &BTreeMap<String, Option<String>>, from: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut next = from;
+    // Every entry was reached from one recorded before it, so this ends at the root.
+    while let Some(iri) = next {
+        out.push(iri.to_owned());
+        next = reached_from.get(iri).and_then(Option::as_deref);
+    }
+    out.reverse();
+    out
 }
 
 /// A [`Tree`] before results.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WalkTree {
     /// The usages in the directory's `.project.json`, with duplicates removed.
-    usages: Vec<Requirement>,
+    usages: Vec<DeclaredUsage>,
     /// The version from `.project.json`. Set only when the directory is a live package.
     version: Option<String>,
 }
@@ -621,7 +807,7 @@ enum WalkPackage {
     Captured {
         origin: ResolvedOrigin,
         version: String,
-        usages: Vec<Requirement>,
+        usages: Vec<DeclaredUsage>,
     },
     Provided {
         origin: ResolvedOrigin,
@@ -663,8 +849,10 @@ fn walk(
                 source,
             }
         })?;
-    let usages = requirements(&root_manifest);
-    let mut queue: VecDeque<String> = usages.iter().map(|u| u.resource.clone()).collect();
+    let usages = declared_usages(&root_manifest);
+    // Each entry is an IRI to look up and the package whose usage named it, `None` for the root.
+    let mut queue: VecDeque<(String, Option<String>)> =
+        usages.iter().map(|u| (u.resource.clone(), None)).collect();
     let mut trees = BTreeMap::from([(
         root.to_owned(),
         WalkTree {
@@ -673,11 +861,15 @@ fn walk(
         },
     )]);
     let mut packages = BTreeMap::new();
+    let mut reached_from = BTreeMap::new();
 
-    while let Some(iri) = queue.pop_front() {
+    while let Some((iri, from)) = queue.pop_front() {
         if packages.contains_key(&iri) {
             continue;
         }
+        // Only computed on the way to an error.
+        let path_to =
+            |reached_from: &BTreeMap<String, Option<String>>| via(reached_from, from.as_deref());
 
         if let Some(entry) = provided.get(iri.as_str()) {
             let package = WalkPackage::Provided {
@@ -685,6 +877,7 @@ fn walk(
                 version: entry.version.clone(),
                 digest: entry.digest.clone(),
             };
+            reached_from.insert(iri.clone(), from);
             packages.insert(iri, package); // a provided package's usages aren't followed
             continue;
         }
@@ -693,6 +886,7 @@ fn walk(
             return Err(ResolveError::UnboundIri {
                 root: root.to_owned(),
                 iri,
+                via: path_to(&reached_from),
             });
         };
         let BindingOrigin::Path { path, kind } = &binding.origin else {
@@ -700,6 +894,7 @@ fn walk(
             return Err(ResolveError::UnavailableOrigin {
                 root: root.to_owned(),
                 iri,
+                via: path_to(&reached_from),
             });
         };
         let manifest = match read_project(&workspace.join(path)) {
@@ -709,11 +904,13 @@ fn walk(
                     PathKind::Live => ResolveError::LivePackageMissing {
                         root: root.to_owned(),
                         iri,
+                        via: path_to(&reached_from),
                         path: workspace.join(path),
                     },
                     PathKind::Captured => ResolveError::UnavailableOrigin {
                         root: root.to_owned(),
                         iri,
+                        via: path_to(&reached_from),
                     },
                 });
             }
@@ -721,13 +918,19 @@ fn walk(
                 return Err(ResolveError::InvalidPackageManifest {
                     root: root.to_owned(),
                     iri,
+                    via: path_to(&reached_from),
                     source,
                 });
             }
         };
 
-        let usages = requirements(&manifest);
-        queue.extend(usages.iter().map(|u| u.resource.clone()));
+        let usages = declared_usages(&manifest);
+        queue.extend(
+            usages
+                .iter()
+                .map(|u| (u.resource.clone(), Some(iri.clone()))),
+        );
+        reached_from.insert(iri.clone(), from);
         let package = match kind {
             PathKind::Live => {
                 // If this is the root's own tree, keep its entry and just add the version.
@@ -749,20 +952,24 @@ fn walk(
         packages.insert(iri, package);
     }
 
-    Ok(Walk { trees, packages })
+    Ok(Walk {
+        trees,
+        packages,
+        reached_from,
+    })
 }
 
 /// The usages in `manifest`, in order, with exact duplicates removed, since a usage list is a set
 /// (lock.md section 5). The same resource with two different constraints counts as two usages.
-fn requirements(manifest: &ProjectManifest) -> Vec<Requirement> {
+fn declared_usages(manifest: &ProjectManifest) -> Vec<DeclaredUsage> {
     let mut out = Vec::new();
     for usage in &manifest.usage {
-        let requirement = Requirement {
+        let declared = DeclaredUsage {
             resource: usage.resource.clone(),
             version_constraint: usage.version_constraint.clone(),
         };
-        if !out.contains(&requirement) {
-            out.push(requirement);
+        if !out.contains(&declared) {
+            out.push(declared);
         }
     }
     out
@@ -790,33 +997,38 @@ fn read_project(dir: &Path) -> Result<Option<ProjectManifest>, ReadManifestError
 /// bindings, overrides and provider-set selection the closure used. Trees are checked first, in
 /// path order, then captured packages in IRI order. The first version mismatch is returned as
 /// the error.
-fn closure_of(sources: &SourcesFile, root: &str, walk: Walk) -> Result<Closure, ResolveError> {
-    let bound = bound_versions(&walk);
-    let Walk {
-        trees: walk_trees,
-        packages: walk_packages,
-    } = walk;
+fn closure_of(sources: &SourcesFile, root: &str, walk: &Walk) -> Result<Closure, ResolveError> {
+    let bound = bound_versions(walk);
     let mut applied = BTreeSet::new();
-    let mut check = |owner: &str, owners: &[UsedBy], requirements: Vec<Requirement>| {
-        usages(
-            sources,
-            root,
-            &bound,
-            owner,
-            owners,
-            requirements,
-            &mut applied,
-        )
+    let mut check = |owner: &str, owners: &[UsedBy], declared: &[DeclaredUsage]| {
+        usages(sources, &bound, owners, declared, &mut applied).map_err(|mismatch| {
+            let provided = walk
+                .packages
+                .get(&mismatch.iri)
+                .is_some_and(|p| matches!(p, WalkPackage::Provided { .. }));
+            let chosen_by = choice(sources, root, &mismatch.iri, provided);
+            let requirements = requirements_of(sources, root, walk, &mismatch.iri, &mismatch.bound);
+            ResolveError::VersionMismatch(Box::new(VersionMismatch {
+                root: root.to_owned(),
+                owner: owner.to_owned(),
+                via: owner_via(&walk.reached_from, owners),
+                iri: mismatch.iri,
+                constraint: mismatch.constraint,
+                bound: mismatch.bound,
+                chosen_by,
+                requirements,
+            }))
+        })
     };
 
     let mut trees = BTreeMap::new();
-    for (path, tree) in walk_trees {
-        let usages = check(&path, &owners(&walk_packages, root, &path), tree.usages)?;
+    for (path, tree) in &walk.trees {
+        let usages = check(path, &owners(&walk.packages, root, path), &tree.usages)?;
         trees.insert(
-            path,
+            path.clone(),
             Tree {
                 usages,
-                version: tree.version,
+                version: tree.version.clone(),
             },
         );
     }
@@ -824,18 +1036,18 @@ fn closure_of(sources: &SourcesFile, root: &str, walk: Walk) -> Result<Closure, 
     let effective = effective_bindings(sources, root);
     let mut packages = BTreeMap::new();
     let mut bindings = Vec::new();
-    for (iri, package) in walk_packages {
+    for (iri, package) in &walk.packages {
         let package = match package {
-            WalkPackage::Live { path } => Package::Live { path },
+            WalkPackage::Live { path } => Package::Live { path: path.clone() },
             WalkPackage::Captured {
                 origin,
                 version,
                 usages,
             } => {
-                let usages = check(&iri, &[UsedBy::Package(iri.clone())], usages)?;
+                let usages = check(iri, &[UsedBy::Package(iri.clone())], usages)?;
                 Package::Captured {
-                    origin,
-                    version,
+                    origin: origin.clone(),
+                    version: version.clone(),
                     usages,
                 }
             }
@@ -844,16 +1056,16 @@ fn closure_of(sources: &SourcesFile, root: &str, walk: Walk) -> Result<Closure, 
                 version,
                 digest,
             } => Package::Provided {
-                origin,
-                version,
-                digest,
+                origin: origin.clone(),
+                version: version.clone(),
+                digest: digest.clone(),
             },
         };
         // After step 4, a provided IRI can't also be bound, so every other package has a binding.
         if let Some(&binding) = effective.get(iri.as_str()) {
             bindings.push(binding.clone());
         }
-        packages.insert(iri, package);
+        packages.insert(iri.clone(), package);
     }
 
     let overrides = sources
@@ -870,6 +1082,46 @@ fn closure_of(sources: &SourcesFile, root: &str, walk: Walk) -> Result<Closure, 
         overrides,
         provider_set: effective_selection(sources, root).cloned(),
     })
+}
+
+/// Every usage of `iri` in the closure of `root`, for a version mismatch: trees in path order,
+/// then captured packages in IRI order, each with its result against `bound`.
+fn requirements_of(
+    sources: &SourcesFile,
+    root: &str,
+    walk: &Walk,
+    iri: &str,
+    bound: &str,
+) -> Vec<UsageRequirement> {
+    let mut out = Vec::new();
+    let mut add = |owner: &str, owners: &[UsedBy], usages: &[DeclaredUsage]| {
+        let via = owner_via(&walk.reached_from, owners);
+        for usage in usages.iter().filter(|u| u.resource == iri) {
+            // `applied` is the caller's, and `check` holds it, so this uses a set of its own.
+            let result = result(
+                usage,
+                owners,
+                bound,
+                &sources.overrides,
+                &mut BTreeSet::new(),
+            );
+            out.push(UsageRequirement {
+                owner: owner.to_owned(),
+                via: via.clone(),
+                version_constraint: usage.version_constraint.clone(),
+                result,
+            });
+        }
+    };
+    for (path, tree) in &walk.trees {
+        add(path, &owners(&walk.packages, root, path), &tree.usages);
+    }
+    for (package_iri, package) in &walk.packages {
+        if let WalkPackage::Captured { usages, .. } = package {
+            add(package_iri, &[UsedBy::Package(package_iri.clone())], usages);
+        }
+    }
+    out
 }
 
 /// The version bound to each package in `walk`, by IRI. A live package's version comes from its
@@ -903,56 +1155,75 @@ fn owners(packages: &BTreeMap<String, WalkPackage>, root: &str, path: &str) -> V
     root_owner.into_iter().chain(package_owners).collect()
 }
 
-/// Gives each of `requirements` its result. They are the usage list of `owner` (a tree's path or
-/// a captured package's IRI), and `owners` is everyone an override can name for it. Adds each
-/// override that applies to `applied`, and fails on the first version mismatch.
+/// The path from the root to the owner of a usage list, given everyone who owns it. Empty if the
+/// root owns it. Otherwise the shortest path to one of the owning packages, the first by IRI
+/// among equals, ending with that package.
+fn owner_via(reached_from: &BTreeMap<String, Option<String>>, owners: &[UsedBy]) -> Vec<String> {
+    if owners.iter().any(|owner| matches!(owner, UsedBy::Root(_))) {
+        return Vec::new();
+    }
+    owners
+        .iter()
+        .filter_map(|owner| match owner {
+            UsedBy::Package(iri) => Some(via(reached_from, Some(iri))),
+            UsedBy::Root(_) => None,
+        })
+        .min_by_key(Vec::len) // the first of the shortest, and owners are in IRI order
+        .unwrap_or_default()
+}
+
+/// A usage whose exact constraint the bound version doesn't meet, with no override.
+struct Mismatch {
+    iri: String,
+    constraint: String,
+    bound: String,
+}
+
+/// Gives each of `declared` its result. They are one usage list, and `owners` is everyone an
+/// override can name for it. Adds each override that applies to `applied`, and fails on the first
+/// version mismatch.
 fn usages(
     sources: &SourcesFile,
-    root: &str,
     bound: &BTreeMap<String, String>,
-    owner: &str,
     owners: &[UsedBy],
-    requirements: Vec<Requirement>,
+    declared: &[DeclaredUsage],
     applied: &mut BTreeSet<usize>,
-) -> Result<Vec<Usage>, ResolveError> {
-    requirements
-        .into_iter()
-        .map(|requirement| {
+) -> Result<Vec<Usage>, Mismatch> {
+    declared
+        .iter()
+        .map(|usage| {
             // The walk binds every usage it records, so the version is always there.
             let bound = bound
-                .get(&requirement.resource)
+                .get(&usage.resource)
                 .map(String::as_str)
                 .unwrap_or_default();
-            let Some(result) = result(&requirement, owners, bound, &sources.overrides, applied)
-            else {
-                return Err(ResolveError::VersionMismatch {
-                    root: root.to_owned(),
-                    owner: owner.to_owned(),
-                    iri: requirement.resource,
-                    constraint: requirement.version_constraint.unwrap_or_default(),
+            let Some(result) = result(usage, owners, bound, &sources.overrides, applied) else {
+                return Err(Mismatch {
+                    iri: usage.resource.clone(),
+                    constraint: usage.version_constraint.clone().unwrap_or_default(),
                     bound: bound.to_owned(),
                 });
             };
             Ok(Usage {
-                resource: requirement.resource,
-                version_constraint: requirement.version_constraint,
+                resource: usage.resource.clone(),
+                version_constraint: usage.version_constraint.clone(),
                 result,
             })
         })
         .collect()
 }
 
-/// The result of `requirement`, where `bound` is the version bound to its resource and `owners`
+/// The result of `usage`, where `bound` is the version bound to its resource and `owners`
 /// own its usage list. Returns `None` for a version mismatch. Adds the index of each override
 /// that applies to `applied`.
 fn result(
-    requirement: &Requirement,
+    usage: &DeclaredUsage,
     owners: &[UsedBy],
     bound: &str,
     overrides: &[Override],
     applied: &mut BTreeSet<usize>,
 ) -> Option<UsageResult> {
-    match requirement.version_constraint.as_deref() {
+    match usage.version_constraint.as_deref() {
         None => Some(UsageResult::Unconstrained),
         Some(c) if !is_exact_constraint(c) => Some(UsageResult::Unsupported),
         Some(c) if c == bound => Some(UsageResult::Satisfied),
@@ -962,7 +1233,7 @@ fn result(
                 .enumerate()
                 .filter_map(|(i, o)| {
                     (owners.contains(&o.used_by)
-                        && o.iri == requirement.resource
+                        && o.iri == usage.resource
                         && o.constraint == c
                         && o.accept == bound)
                         .then_some(i)
@@ -981,12 +1252,17 @@ fn result(
 
 // ---- Step 7: cycles
 
-/// Step 7 for one root. Fails if any packages in `closure` form a cycle.
+/// Step 7 for one root. Fails if any packages in `closure` form a cycle, naming one cycle for each
+/// component. `reached_from` is the walk's, and gives the path to each entry.
 ///
 /// The edges come from usages. A live package uses what its tree uses, and a captured package
 /// uses what its own usages name. A provided package has no edges, because its provider set
 /// counts as one unit and cycles inside it aren't package cycles (sources.md section 6).
-fn check_cycles(root: &str, closure: &Closure) -> Result<(), ResolveError> {
+fn check_cycles(
+    root: &str,
+    closure: &Closure,
+    reached_from: &BTreeMap<String, Option<String>>,
+) -> Result<(), ResolveError> {
     let mut g = BTreeMap::<&str, Vec<&str>>::new();
     for (iri, package) in &closure.packages {
         match package {
@@ -1008,25 +1284,126 @@ fn check_cycles(root: &str, closure: &Closure) -> Result<(), ResolveError> {
         }
     }
 
-    let packages = cycle_members(&g);
-    if packages.is_empty() {
-        Ok(())
-    } else {
-        Err(ResolveError::PackageCycle {
-            root: root.to_owned(),
-            packages: packages.into_iter().map(str::to_owned).collect(),
-        })
+    let components = cycle_components(&g);
+    if components.is_empty() {
+        return Ok(());
     }
+
+    let depths = depths(reached_from);
+    let mut cycles = Vec::new();
+    for component in &components {
+        // Every member was reached by the walk, so each has a depth.
+        let Some(entry) = component
+            .iter()
+            .copied()
+            .min_by_key(|member| (depths.get(member).copied().unwrap_or(usize::MAX), *member))
+        else {
+            continue; // a component is never empty
+        };
+        let mut via = via(reached_from, Some(entry));
+        via.pop(); // `via` ends with the entry, which the cycle names on its own
+        let members: BTreeSet<&str> = component.iter().copied().collect();
+        cycles.push(Cycle {
+            via,
+            path: way_around(&g, &members, entry)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        });
+    }
+    // Each component has its own entry, so this is the order of the entries' IRIs.
+    cycles.sort_by(|a, b| a.path.first().cmp(&b.path.first()));
+
+    let mut packages: Vec<String> = components
+        .into_iter()
+        .flatten()
+        .map(str::to_owned)
+        .collect();
+    packages.sort();
+    Err(ResolveError::PackageCycle {
+        root: root.to_owned(),
+        packages,
+        cycles,
+    })
 }
 
-/// Returns the packages in `graph` that are on a cycle. `graph` maps each package to the
-/// packages it uses. A package is on a cycle if it uses itself, or if it shares a strongly
-/// connected component with other packages. One that only leads into or out of a cycle isn't.
+/// The number of packages between the root and each package in `reached_from`: 0 for a package
+/// the root uses itself. Each depth is worked out once, so this takes linear time even for a
+/// long chain.
+fn depths(reached_from: &BTreeMap<String, Option<String>>) -> BTreeMap<&str, usize> {
+    let mut depths = BTreeMap::new();
+    for iri in reached_from.keys() {
+        // Climb towards the root until a package whose depth is known, then fill in the depths
+        // of the packages passed on the way.
+        let mut climbed = Vec::new();
+        let mut next = Some(iri.as_str());
+        let mut depth = loop {
+            match next {
+                None => break 0,
+                Some(at) => match depths.get(at) {
+                    Some(&known) => break known + 1,
+                    None => {
+                        climbed.push(at);
+                        next = reached_from.get(at).and_then(Option::as_deref);
+                    }
+                },
+            }
+        };
+        for at in climbed.into_iter().rev() {
+            depths.insert(at, depth);
+            depth += 1;
+        }
+    }
+    depths
+}
+
+/// The way around the cycle through `entry` inside `members`: the packages from the entry, each
+/// using the next, and the last using the entry.
+///
+/// This is a breadth-first search from the entry that follows each package's usages in order.
+/// It takes packages from its queue in order of their shortest way from the entry, and among
+/// equals the first compared usage by usage. So the first package it finds that uses the entry
+/// ends the way that sources.md section 6 names. It uses a queue, not recursion.
+fn way_around<'a>(
+    graph: &BTreeMap<&'a str, Vec<&'a str>>,
+    members: &BTreeSet<&'a str>,
+    entry: &'a str,
+) -> Vec<&'a str> {
+    // Each package the search has reached, and the package it came from.
+    let mut came_from: BTreeMap<&'a str, &'a str> = BTreeMap::new();
+    let mut queue = VecDeque::from([entry]);
+    while let Some(at) = queue.pop_front() {
+        for &used in graph.get(at).into_iter().flatten() {
+            if used == entry {
+                let mut way = vec![at];
+                let mut back = at;
+                while let Some(&before) = came_from.get(back) {
+                    way.push(before);
+                    back = before;
+                }
+                way.reverse();
+                return way;
+            }
+            if members.contains(used) && !came_from.contains_key(used) {
+                came_from.insert(used, at);
+                queue.push_back(used);
+            }
+        }
+    }
+    // Every member of a component that is a cycle reaches the entry, so the search always
+    // returns above.
+    vec![entry]
+}
+
+/// Returns the strongly connected components of `graph` that are cycles, each with its packages
+/// sorted. `graph` maps each package to the packages it uses. A component is a cycle if it has
+/// more than one package, or if its one package uses itself. A package that only leads into or
+/// out of a cycle is in no such component.
 ///
 /// This is Tarjan's algorithm, using an explicit stack instead of recursion so that a chain as
 /// long as `maxPackages` (safety.md section 6) can't overflow the call stack. The search starts
-/// from each package in key order, though any order gives the same set.
-fn cycle_members<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> BTreeSet<&'a str> {
+/// from each package in key order, though any order gives the same components.
+fn cycle_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<Vec<&'a str>> {
     // 1. Give every package a number, including packages that only appear as a usage.
     let mut all_nodes = BTreeSet::new();
     for (&node, deps) in graph {
@@ -1061,7 +1438,7 @@ fn cycle_members<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> BTreeSet<&'a st
 
     let mut scc_stack = Vec::new();
     let mut call_stack = Vec::new();
-    let mut in_cycle = BTreeSet::new();
+    let mut cycles = Vec::new();
 
     for start in 0..n {
         if indices[start].is_some() {
@@ -1112,16 +1489,17 @@ fn cycle_members<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> BTreeSet<&'a st
                     // The component is a cycle if it has more than one package, or if `v`
                     // uses itself.
                     if component.len() > 1 || adj[v].contains(&v) {
-                        for id in component {
-                            in_cycle.insert(nodes[id]);
-                        }
+                        let mut members: Vec<&'a str> =
+                            component.into_iter().map(|id| nodes[id]).collect();
+                        members.sort_unstable();
+                        cycles.push(members);
                     }
                 }
             }
         }
     }
 
-    in_cycle
+    cycles
 }
 
 // ---- Step 8: unused inputs
@@ -1172,6 +1550,94 @@ fn check_unused_root_bindings(
         Ok(())
     } else {
         Err(ResolveError::UnusedRootBinding { bindings: unused })
+    }
+}
+
+// ---- Differences between closures
+
+/// Each IRI that the closures record as different packages, in IRI order. Roots are taken in
+/// UTF-8 order, so each variant's package is the first root's record of it.
+fn differences(sources: &SourcesFile, closures: &BTreeMap<String, Closure>) -> Vec<Difference> {
+    let mut by_iri: BTreeMap<&str, Vec<Variant>> = BTreeMap::new();
+    for (root, closure) in closures {
+        for (iri, package) in &closure.packages {
+            let variants = by_iri.entry(iri).or_default();
+            let provided = matches!(package, Package::Provided { .. });
+            let choice = choice(sources, root, iri, provided);
+            match variants
+                .iter_mut()
+                .find(|v| same_package(&v.package, package))
+            {
+                Some(variant) => {
+                    variant.roots.insert(root.clone(), choice);
+                }
+                None => variants.push(Variant {
+                    package: package.clone(),
+                    roots: BTreeMap::from([(root.clone(), choice)]),
+                }),
+            }
+        }
+    }
+
+    by_iri
+        .into_iter()
+        .filter(|(_, variants)| variants.len() > 1)
+        .map(|(iri, variants)| Difference {
+            iri: iri.to_owned(),
+            variants,
+        })
+        .collect()
+}
+
+/// What chose `package` for `iri` in the closure of `root`.
+fn choice(sources: &SourcesFile, root: &str, iri: &str, provided: bool) -> Choice {
+    if provided {
+        if sources.root_provider_sets.iter().any(|s| s.root == root) {
+            Choice::RootSelection
+        } else {
+            Choice::WorkspaceSelection
+        }
+    } else if sources
+        .root_bindings
+        .iter()
+        .any(|rb| rb.root == root && rb.binding.iri == iri)
+    {
+        Choice::RootBinding
+    } else {
+        Choice::WorkspaceBinding
+    }
+}
+
+/// Whether two closures' records of an IRI are the same package (lock.md section 8). Usages are
+/// compared by resource and constraint, not result. A live package's version and usages are in
+/// its tree, which is the same in every closure that records its path.
+fn same_package(a: &Package, b: &Package) -> bool {
+    let requested = |usages: &[Usage]| -> Vec<(String, Option<String>)> {
+        usages
+            .iter()
+            .map(|u| (u.resource.clone(), u.version_constraint.clone()))
+            .collect()
+    };
+    match (a, b) {
+        (Package::Live { path: a }, Package::Live { path: b }) => a == b,
+        (
+            Package::Captured {
+                origin: a_origin,
+                version: a_version,
+                usages: a_usages,
+            },
+            Package::Captured {
+                origin: b_origin,
+                version: b_version,
+                usages: b_usages,
+            },
+        ) => {
+            a_origin == b_origin
+                && a_version == b_version
+                && requested(a_usages) == requested(b_usages)
+        }
+        (Package::Provided { .. }, Package::Provided { .. }) => a == b,
+        _ => false,
     }
 }
 
