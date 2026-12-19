@@ -171,6 +171,8 @@ The step decides the code. Each step runs for every selected root before the nex
 **What each failure names**, beyond its code:
 
 - **The step 5 failures that are met while walking** (`unbound-iri`, `unknown-revision`, `live-package-missing`, `invalid-package-manifest`, `unavailable-origin` and `network-required`) name the root, the IRI, and the path to it.
+- **`path-through-link`** names the path as written and the segment that is a symbolic link, which is what has to change.
+- **`resource-limit:maxPackages`** names the root and the limit.
 - **`version-mismatch`** names:
   - **the first failing usage.** This means its root, the owner of its usage list (lock.md section 5), its IRI, its constraint and the bound version. Within a root, step 6 takes trees in UTF-8 byte order of their paths, then captured packages in UTF-8 byte order of their IRIs, each list in usage order. The first failing usage is the first in that order.
   - **the path to the owner of that list**, ending with the owning package. It is empty for the root's own tree. When several live packages own one tree, the path goes to the owner with the shortest path, and the first in UTF-8 byte order of IRI among equals.

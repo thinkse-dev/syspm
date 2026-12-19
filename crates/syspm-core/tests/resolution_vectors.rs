@@ -9,8 +9,8 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use syspm_core::{
-    Binding, BindingOrigin, Choice, Closure, Difference, JsonLimits, Override, Package, PathKind,
-    Resolution, ResolveError, ResolvedOrigin, Usage, UsageResult, resolve,
+    Binding, BindingOrigin, Choice, Closure, Difference, Override, Package, PathKind, Resolution,
+    ResolveError, ResolveLimits, ResolvedOrigin, Usage, UsageResult, resolve,
 };
 
 /// Every case in the vector file, in file order.
@@ -29,7 +29,7 @@ fn name(case: &Value) -> &str {
 fn resolve_case(case: &Value) -> Result<Resolution, ResolveError> {
     let dir = tempfile::tempdir().unwrap();
     write_workspace(&case["state"], dir.path());
-    resolve(dir.path(), JsonLimits::default())
+    resolve(dir.path(), ResolveLimits::default())
 }
 
 // ---- Turning a resolution into the lock's shape (lock.md sections 2 to 6, order of section 9)

@@ -162,7 +162,11 @@ fn init_creates_valid_project() {
 
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stdout(&output).contains(".project.json"));
-    let manifest = syspm_core::read_manifest(&project.join(".project.json")).unwrap();
+    let manifest = syspm_core::read_manifest(
+        &project.join(".project.json"),
+        syspm_core::JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(manifest.name, "my-model");
     assert_eq!(manifest.version, "0.1.0");
     assert!(syspm_core::validate_manifest(&manifest).is_empty());
@@ -183,7 +187,11 @@ fn init_accepts_path_and_flags() {
     ]);
 
     assert!(output.status.success(), "{}", stderr(&output));
-    let manifest = syspm_core::read_manifest(&dir.path().join(".project.json")).unwrap();
+    let manifest = syspm_core::read_manifest(
+        &dir.path().join(".project.json"),
+        syspm_core::JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(manifest.name, "custom");
     assert_eq!(manifest.version, "2.0.0");
 }

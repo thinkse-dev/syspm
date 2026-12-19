@@ -12,12 +12,11 @@
 use crate::is_exact_constraint;
 use crate::shared_formats::{
     JsonLimits, JsonObject, JsonValue, ReadError, ValueError, check_commit, check_path,
-    check_sha256, check_url, read_document, url_scheme,
+    check_sha256, check_url, read_document, read_json_file, url_scheme,
 };
 use std::collections::BTreeSet;
 use std::fmt;
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// What is wrong at one place in a sources file or provider-set description.
@@ -137,32 +136,6 @@ fn read_format_file<T>(
         path: path.to_path_buf(),
         source,
     })
-}
-
-/// Reads up to `maxJsonBytes + 1` bytes of the shared-format file at `path`. That's enough for
-/// the reader to report a file that is too big without reading it in full. See [`read_bounded`].
-pub(crate) fn read_json_file(path: &Path, limits: JsonLimits) -> io::Result<Vec<u8>> {
-    let limit = u64::try_from(limits.max_bytes).map_or(u64::MAX, |n| n.saturating_add(1));
-    read_bounded(path, limit)
-}
-
-/// The bytes of the regular file at `path`, up to `limit` of them.
-///
-/// A symbolic link, even to a regular file, a named pipe, a directory or a device is an
-/// [`io::ErrorKind::InvalidInput`] error, as for the project manifest and metadata. The type is
-/// checked before the file is opened, so a pipe is never opened. The check and the read are
-/// separate steps, so this guards against what a workspace contains, not against a process that
-/// changes the file in between.
-fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
-    if !fs::symlink_metadata(path)?.file_type().is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    let mut bytes = Vec::new();
-    File::open(path)?.take(limit).read_to_end(&mut bytes)?;
-    Ok(bytes)
 }
 
 /// Failure to read a sources file or provider-set description from disk.

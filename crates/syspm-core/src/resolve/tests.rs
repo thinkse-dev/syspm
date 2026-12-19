@@ -89,7 +89,7 @@ fn records_the_root_tree_and_each_live_and_captured_package() {
     ];
     let sources = sources(dir.path(), &["."], &bindings, &[]);
 
-    let walk = walk(dir.path(), &sources, None, ".").unwrap();
+    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
 
     let expected_trees = map(vec![
         (".", tree(vec![declared(A, Some("1.0.0"))], None)),
@@ -128,7 +128,14 @@ fn a_root_that_is_also_a_live_package_is_one_tree_with_a_version() {
     ];
     let sources = sources(dir.path(), &["libs/a"], &bindings, &[]);
 
-    let walk = walk(dir.path(), &sources, None, "libs/a").unwrap();
+    let walk = walk(
+        dir.path(),
+        &sources,
+        None,
+        "libs/a",
+        ResolveLimits::default(),
+    )
+    .unwrap();
 
     let expected = map(vec![
         ("libs/a", tree(vec![declared(B, None)], Some("1.0.0"))),
@@ -159,7 +166,7 @@ fn identical_usages_are_kept_once_in_first_order() {
     ];
     let sources = sources(dir.path(), &["."], &bindings, &[]);
 
-    let walk = walk(dir.path(), &sources, None, ".").unwrap();
+    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
 
     let expected = vec![
         declared(A, Some("1.0.0")),
@@ -193,7 +200,14 @@ fn a_provided_package_is_its_entry_and_its_usages_are_not_followed() {
     let set = read_provider_set(set.to_string().as_bytes(), JsonLimits::default()).unwrap();
     let sources = sources(dir.path(), &["."], &[], &[]);
 
-    let walk = walk(dir.path(), &sources, Some(&set), ".").unwrap();
+    let walk = walk(
+        dir.path(),
+        &sources,
+        Some(&set),
+        ".",
+        ResolveLimits::default(),
+    )
+    .unwrap();
 
     let entry = &set.provides[0];
     let expected = map(vec![(
@@ -223,7 +237,7 @@ fn a_package_reached_twice_is_recorded_once() {
     ];
     let sources = sources(dir.path(), &["."], &bindings, &[]);
 
-    let walk = walk(dir.path(), &sources, None, ".").unwrap();
+    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
 
     assert_eq!(walk.packages.keys().collect::<Vec<_>>(), [A, B, C]);
     assert_eq!(walk.trees.keys().collect::<Vec<_>>(), [".", "libs/c"]);
@@ -242,8 +256,15 @@ fn a_root_binding_replaces_the_workspace_binding_in_its_root_only() {
     let root_bindings = [path_binding(A, "vendor/a", "captured", Some("."))];
     let sources = sources(dir.path(), &[".", "other"], &bindings, &root_bindings);
 
-    let in_root = walk(dir.path(), &sources, None, ".").unwrap();
-    let elsewhere = walk(dir.path(), &sources, None, "other").unwrap();
+    let in_root = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
+    let elsewhere = walk(
+        dir.path(),
+        &sources,
+        None,
+        "other",
+        ResolveLimits::default(),
+    )
+    .unwrap();
 
     assert!(
         matches!(&in_root.packages[A], WalkPackage::Captured { origin: ResolvedOrigin::Path(p), .. } if p == "vendor/a"),
@@ -271,7 +292,7 @@ fn every_root_binding_of_the_root_applies() {
     ];
     let sources = sources(dir.path(), &["."], &[], &root_bindings);
 
-    let walk = walk(dir.path(), &sources, None, ".").unwrap();
+    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
 
     assert_eq!(walk.packages.keys().collect::<Vec<_>>(), [A, B]);
 }

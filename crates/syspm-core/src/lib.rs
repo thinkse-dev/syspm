@@ -6,7 +6,8 @@
 //! the manifest of a new project. It also reads the shared resolution formats and checks the
 //! values in them, and reads the sources file and provider-set descriptions. With those, it
 //! resolves a workspace's path bindings into one closure per root, and reports the IRIs whose
-//! packages differ between closures.
+//! packages differ between closures. It holds every JSON file it reads to the limits in
+//! docs/specs/safety.md section 6, and resolution never follows a path through a symbolic link.
 //!
 //! It doesn't write or read the lock yet, and it can't fetch Git or archive origins or read KPAR
 //! archives.
@@ -33,8 +34,8 @@ pub use interchange::{
 
 pub use report::{MetadataStatus, ProjectReport, inspect_project};
 pub use resolve::{
-    Choice, Closure, Cycle, Difference, Package, Resolution, ResolveError, Tree, Usage,
-    UsageRequirement, UsageResult, Variant, VersionMismatch, resolve,
+    Choice, Closure, Cycle, Difference, Package, Resolution, ResolveError, ResolveLimits, Tree,
+    Usage, UsageRequirement, UsageResult, Variant, VersionMismatch, resolve,
 };
 pub use shared_formats::{
     JsonLimits, JsonObject, JsonValue, ReadError, ValueError, check_commit, check_path,

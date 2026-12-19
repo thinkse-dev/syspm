@@ -6,15 +6,19 @@
 //! (docs/specs/lock.md sections 2–6), except the digests of captured packages. Those are computed
 //! later, when each package is stored.
 //!
+//! Every file it reads is held to the JSON limits of docs/specs/safety.md section 6, and each
+//! closure to `maxPackages`. Each path it resolves is checked one segment at a time, refusing a
+//! symbolic link in any segment (safety.md section 4).
+//!
 //! This module always resolves every listed root. Resolving only some of them would need the
 //! other roots' closures from the existing lock, and this module doesn't read the lock.
 
 use crate::interchange::PROJECT_MANIFEST;
-use crate::shared_formats::JsonLimits;
+use crate::shared_formats::{JsonLimits, read_json_file};
 use crate::sources::{
     Binding, BindingOrigin, ContentDigest, InvalidDocument, Override, PathKind, Provided,
     ProviderSetSelection, ReadFormatFileError, ResolvedOrigin, RootBinding, SourcesFile, UsedBy,
-    read_json_file, read_provider_set, read_sources_file,
+    read_provider_set, read_sources_file,
 };
 use crate::{
     ProjectManifest, ProviderSet, ReadManifestError, RootSelection, is_exact_constraint,
@@ -23,11 +27,15 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 /// The name of the sources file in a workspace (docs/specs/sources.md section 1).
 const SOURCES_FILE: &str = ".project-sources.json";
+
+/// The provisional default for `maxPackages` (docs/specs/safety.md section 6).
+const DEFAULT_MAX_PACKAGES: usize = 10_000;
 
 /// The result of resolving every listed root of a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -302,6 +310,16 @@ pub enum ResolveError {
         via: Vec<String>,
         source: ReadManifestError,
     },
+    /// A selection, an entry's path origin, a root, or a live or captured binding's path passes
+    /// through a symbolic link (safety.md section 4). It is reported in the step that first
+    /// resolves the path. `path` is as written, and `link` is its beginning, up to and including
+    /// the segment that is a link, which is what has to change.
+    #[error("{path} passes through symbolic link {link}")]
+    PathThroughLink { path: String, link: String },
+    /// The closure of `root` would record more than `limit` packages, provided ones included
+    /// (safety.md section 6). It is a step 5 failure, met in the order of traversal.
+    #[error("closure of root {root} has more than {limit} packages")]
+    MaxPackages { root: String, limit: usize },
     /// A usage has an exact constraint that the version its root binds doesn't meet, and no
     /// override accepts it. Boxed, because its details are the largest of any variant.
     #[error("{0}")]
@@ -348,6 +366,8 @@ impl ResolveError {
             Self::LivePackageMissing { .. } => "live-package-missing",
             Self::UnavailableOrigin { .. } => "unavailable-origin",
             Self::InvalidPackageManifest { .. } => "invalid-package-manifest",
+            Self::PathThroughLink { .. } => "path-through-link",
+            Self::MaxPackages { .. } => "resource-limit:maxPackages",
             Self::VersionMismatch(_) => "version-mismatch",
             Self::PackageCycle { .. } => "package-cycle",
             Self::UnusedOverride { .. } => "unused-override",
@@ -431,6 +451,26 @@ pub struct Cycle {
     pub path: Vec<String>,
 }
 
+/// The resource limits of docs/specs/safety.md section 6 that resolution applies. The default
+/// is the provisional default of each.
+#[derive(Debug, Clone, Copy)]
+pub struct ResolveLimits {
+    /// The limits for every JSON file resolution reads: the sources file, provider-set
+    /// descriptions and `.project.json` files.
+    pub json: JsonLimits,
+    /// `maxPackages`: the most packages one closure may record, provided ones included.
+    pub max_packages: usize,
+}
+
+impl Default for ResolveLimits {
+    fn default() -> Self {
+        Self {
+            json: JsonLimits::default(),
+            max_packages: DEFAULT_MAX_PACKAGES,
+        }
+    }
+}
+
 /// The packages between a root and a failure, for an error message: " through a -> b", or nothing
 /// when there are none.
 fn through(via: &[String]) -> String {
@@ -474,29 +514,30 @@ fn list_bindings(bindings: &[RootBinding]) -> String {
 }
 
 /// Resolves every listed root of the workspace at `workspace`. Every file it reads is held to
-/// `limits`.
+/// `limits.json`, and each closure to `limits.max_packages`.
 ///
 /// It runs all eight steps of sources.md section 6: the sources file, the provider-set
 /// descriptions, entries, ambiguity, the walk, results, cycles and unused inputs. Each step runs
 /// for every root before the next one starts.
-pub fn resolve(workspace: &Path, limits: JsonLimits) -> Result<Resolution, ResolveError> {
-    let sources =
-        read_sources_file(&workspace.join(SOURCES_FILE), limits).map_err(|error| match error {
+pub fn resolve(workspace: &Path, limits: ResolveLimits) -> Result<Resolution, ResolveError> {
+    let sources = read_sources_file(&workspace.join(SOURCES_FILE), limits.json).map_err(
+        |error| match error {
             ReadFormatFileError::Invalid { path, source } => {
                 ResolveError::InvalidSources { path, source }
             }
             ReadFormatFileError::Io { path, source } => {
                 ResolveError::UnreadableSources { path, source }
             }
-        })?;
+        },
+    )?;
 
     let selections = selections(&sources);
     let sets = selections
         .iter()
-        .map(|selection| read_description(workspace, selection, limits))
+        .map(|selection| read_description(workspace, selection, limits.json))
         .collect::<Result<Vec<ProviderSet>, ResolveError>>()?; // step 2: every description first
     for (selection, set) in selections.iter().zip(&sets) {
-        check_entries(workspace, selection, set)?; // step 3: then their entries
+        check_entries(workspace, selection, set, limits.json)?; // step 3: then their entries
     }
 
     check_ambiguity(workspace, &sources, &selections, &sets)?; // step 4
@@ -506,7 +547,7 @@ pub fn resolve(workspace: &Path, limits: JsonLimits) -> Result<Resolution, Resol
     let mut walks: BTreeMap<&str, Walk> = BTreeMap::new();
     for root in listed_roots(&sources) {
         let set = provider_set_for(&sources, &selections, &sets, root).map(|(_, set)| set);
-        walks.insert(root, walk(workspace, &sources, set, root)?);
+        walks.insert(root, walk(workspace, &sources, set, root, limits)?);
     }
 
     // Step 6. Roots go in UTF-8 order, so a mismatch is reported in the first root that has one.
@@ -579,6 +620,7 @@ fn read_description(
     selection: &ProviderSetSelection,
     limits: JsonLimits,
 ) -> Result<ProviderSet, ResolveError> {
+    check_no_link(workspace, &selection.path)?;
     let path = workspace.join(&selection.path);
     let bytes = match read_json_file(&path, limits) {
         Ok(bytes) => bytes,
@@ -613,6 +655,7 @@ fn check_entries(
     workspace: &Path,
     selection: &ProviderSetSelection,
     set: &ProviderSet,
+    limits: JsonLimits,
 ) -> Result<(), ResolveError> {
     let description = workspace.join(&selection.path);
     let provided: BTreeSet<&str> = set.provides.iter().map(|p| p.iri.as_str()).collect();
@@ -623,7 +666,8 @@ fn check_entries(
                 iri: entry.iri.clone(),
             });
         };
-        let manifest = match read_project(&workspace.join(path)) {
+        check_no_link(workspace, path)?;
+        let manifest = match read_project(&workspace.join(path), limits) {
             Ok(Some(manifest)) => manifest,
             Ok(None) => {
                 return Err(ResolveError::ProviderSetContentUnavailable {
@@ -834,20 +878,20 @@ fn walk(
     sources: &SourcesFile,
     set: Option<&ProviderSet>,
     root: &str,
+    limits: ResolveLimits,
 ) -> Result<Walk, ResolveError> {
     let bindings = effective_bindings(sources, root);
     let provided: BTreeMap<&str, &Provided> = set
         .map(|set| set.provides.iter().map(|p| (p.iri.as_str(), p)).collect())
         .unwrap_or_default();
 
+    check_no_link(workspace, root)?;
     // A root must have a manifest. `read_project` treats a missing one as "no project", so it
     // isn't used here.
-    let root_manifest =
-        read_manifest(&workspace.join(root).join(PROJECT_MANIFEST)).map_err(|source| {
-            ResolveError::InvalidRootManifest {
-                root: root.to_owned(),
-                source,
-            }
+    let root_manifest = read_manifest(&workspace.join(root).join(PROJECT_MANIFEST), limits.json)
+        .map_err(|source| ResolveError::InvalidRootManifest {
+            root: root.to_owned(),
+            source,
         })?;
     let usages = declared_usages(&root_manifest);
     // Each entry is an IRI to look up and the package whose usage named it, `None` for the root.
@@ -878,7 +922,8 @@ fn walk(
                 digest: entry.digest.clone(),
             };
             reached_from.insert(iri.clone(), from);
-            packages.insert(iri, package); // a provided package's usages aren't followed
+            // A provided package's usages aren't followed.
+            insert_package(&mut packages, iri, package, root, limits.max_packages)?;
             continue;
         }
 
@@ -897,7 +942,8 @@ fn walk(
                 via: path_to(&reached_from),
             });
         };
-        let manifest = match read_project(&workspace.join(path)) {
+        check_no_link(workspace, path)?;
+        let manifest = match read_project(&workspace.join(path), limits.json) {
             Ok(Some(manifest)) => manifest,
             Ok(None) => {
                 return Err(match kind {
@@ -949,7 +995,7 @@ fn walk(
                 usages,
             },
         };
-        packages.insert(iri, package);
+        insert_package(&mut packages, iri, package, root, limits.max_packages)?;
     }
 
     Ok(Walk {
@@ -977,10 +1023,32 @@ fn declared_usages(manifest: &ProjectManifest) -> Vec<DeclaredUsage> {
 
 // ---- Reading projects
 
+/// Adds `package` to the closure of `root`. Fails with `resource-limit:maxPackages` if the closure
+/// then has more than `max_packages` packages.
+fn insert_package(
+    packages: &mut BTreeMap<String, WalkPackage>,
+    iri: String,
+    package: WalkPackage,
+    root: &str,
+    max_packages: usize,
+) -> Result<(), ResolveError> {
+    packages.insert(iri, package);
+    if packages.len() > max_packages {
+        return Err(ResolveError::MaxPackages {
+            root: root.to_owned(),
+            limit: max_packages,
+        });
+    }
+    Ok(())
+}
+
 /// The project manifest in `dir`, or `None` if there is no project there (no manifest, or one
 /// that isn't a regular file). Any other failure is returned as an error.
-fn read_project(dir: &Path) -> Result<Option<ProjectManifest>, ReadManifestError> {
-    match read_manifest(&dir.join(PROJECT_MANIFEST)) {
+fn read_project(
+    dir: &Path,
+    limits: JsonLimits,
+) -> Result<Option<ProjectManifest>, ReadManifestError> {
+    match read_manifest(&dir.join(PROJECT_MANIFEST), limits) {
         Ok(manifest) => Ok(Some(manifest)),
         Err(ReadManifestError::Io { source, .. })
             if matches!(source.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput) =>
@@ -989,6 +1057,35 @@ fn read_project(dir: &Path) -> Result<Option<ProjectManifest>, ReadManifestError
         }
         Err(error) => Err(error),
     }
+}
+
+/// Checks each segment of `path`, a workspace path as written, without following it
+/// (safety.md section 4). A segment that is a symbolic link is `path-through-link`, wherever it
+/// points. `.` has no segments to check.
+///
+/// A missing segment ends the check without error, and the caller goes on as before, so a
+/// missing directory still gets its step's own code. Any other I/O error also ends the check,
+/// and the read that follows reports it.
+fn check_no_link(workspace: &Path, path: &str) -> Result<(), ResolveError> {
+    if path == "." {
+        return Ok(());
+    }
+    let mut end = 0;
+    for segment in path.split('/') {
+        end += segment.len();
+        let prefix = &path[..end];
+        match fs::symlink_metadata(workspace.join(prefix)) {
+            Ok(metadata) if metadata.is_symlink() => {
+                return Err(ResolveError::PathThroughLink {
+                    path: path.to_owned(),
+                    link: prefix.to_owned(),
+                });
+            }
+            Ok(_) => end += 1, // past the `/`
+            Err(_) => return Ok(()),
+        }
+    }
+    Ok(())
 }
 
 // ---- Step 6, results (lock.md sections 5 and 6)
