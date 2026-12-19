@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::Path;
-use syspm_core::{InitError, init_project, read_manifest, validate_manifest};
+use syspm_core::{InitError, JsonLimits, init_project, read_manifest, validate_manifest};
 
 #[test]
 fn creates_manifest_that_reads_and_validates() {
     let dir = tempfile::tempdir().unwrap();
     let manifest_path = init_project(dir.path(), Some("my-project"), "0.1.0").unwrap();
     assert_eq!(manifest_path, dir.path().join(".project.json"));
-    let manifest = read_manifest(&manifest_path).unwrap();
+    let manifest = read_manifest(&manifest_path, JsonLimits::default()).unwrap();
     assert_eq!(manifest.name, "my-project");
     assert_eq!(manifest.version, "0.1.0");
     assert!(validate_manifest(&manifest).is_empty());
@@ -22,7 +22,7 @@ fn name_defaults_to_directory_name() {
     fs::create_dir(&path).unwrap();
     let manifest_path = init_project(&path, None, "0.1.0").unwrap();
     assert_eq!(manifest_path, path.join(".project.json"));
-    let manifest = read_manifest(&manifest_path).unwrap();
+    let manifest = read_manifest(&manifest_path, JsonLimits::default()).unwrap();
     assert_eq!(manifest.name, "my-project");
 }
 
@@ -32,7 +32,7 @@ fn default_name_resolves_parent_components() {
     let path = dir.path().join("my-project/sub");
     fs::create_dir_all(&path).unwrap();
     let manifest_path = init_project(&path.join(".."), None, "0.1.0").unwrap();
-    let manifest = read_manifest(&manifest_path).unwrap();
+    let manifest = read_manifest(&manifest_path, JsonLimits::default()).unwrap();
     assert_eq!(manifest.name, "my-project");
 }
 

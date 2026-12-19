@@ -3,13 +3,13 @@
 //! The rules are in docs/specs/project-metadata.md, sections 1 and 2. Properties the schema
 //! doesn't define are kept as docs/specs/package-identity.md section 8 says.
 
+use crate::shared_formats::{JsonLimits, ReadError, check_json_depth, read_json_file};
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::fmt;
-use std::fs;
 use std::io;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -324,6 +324,8 @@ pub enum ReadManifestError {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error("project manifest {} is over a JSON limit", path.display())]
+    Limit { path: PathBuf, source: ReadError },
 }
 
 /// Project metadata couldn't be read.
@@ -339,18 +341,36 @@ pub enum ReadMetadataError {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error("project metadata {} is over a JSON limit", path.display())]
+    Limit { path: PathBuf, source: ReadError },
 }
 
 /// Reads a project manifest.
 ///
-/// A symbolic link, or anything else that isn't a regular file, is an I/O error. The same property
-/// twice in one object is a parse error, which the derive takes care of.
-pub fn read_manifest(path: &Path) -> Result<ProjectManifest, ReadManifestError> {
-    let contents = read_regular_file(path).map_err(|source| ReadManifestError::Io {
+/// A symbolic link, or anything else that isn't a regular file, is an I/O error. The file is
+/// checked against `limits` before it is parsed (docs/specs/safety.md section 6). A file over
+/// `max_bytes` is a [`ReadManifestError::Limit`] and is never read in full. Then nesting deeper
+/// than `max_depth` is a `Limit` error too. Only then does the text have to be valid JSON. The
+/// same property twice in one object is a parse error, which the derive takes care of.
+pub fn read_manifest(
+    path: &Path,
+    limits: JsonLimits,
+) -> Result<ProjectManifest, ReadManifestError> {
+    let bytes = read_json_file(path, limits).map_err(|source| ReadManifestError::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    serde_json::from_str(&contents).map_err(|source| ReadManifestError::Parse {
+    if bytes.len() > limits.max_bytes {
+        return Err(ReadManifestError::Limit {
+            path: path.to_path_buf(),
+            source: ReadError::MaxJsonBytes,
+        });
+    }
+    check_json_depth(&bytes, limits.max_depth).map_err(|source| ReadManifestError::Limit {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    serde_json::from_slice(&bytes).map_err(|source| ReadManifestError::Parse {
         path: path.to_path_buf(),
         source,
     })
@@ -358,30 +378,29 @@ pub fn read_manifest(path: &Path) -> Result<ProjectManifest, ReadManifestError> 
 
 /// Reads project metadata (`.meta.json`).
 ///
-/// A symbolic link, or anything else that isn't a regular file, is an I/O error. A key that
+/// A symbolic link, or anything else that isn't a regular file, is an I/O error. `limits` apply
+/// as for [`read_manifest`], and a file over one is a [`ReadMetadataError::Limit`]. A key that
 /// appears twice in one object is a parse error.
-pub fn read_metadata(path: &Path) -> Result<ProjectMetadata, ReadMetadataError> {
-    let contents = read_regular_file(path).map_err(|source| ReadMetadataError::Io {
+pub fn read_metadata(
+    path: &Path,
+    limits: JsonLimits,
+) -> Result<ProjectMetadata, ReadMetadataError> {
+    let bytes = read_json_file(path, limits).map_err(|source| ReadMetadataError::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    serde_json::from_str(&contents).map_err(|source| ReadMetadataError::Parse {
+    if bytes.len() > limits.max_bytes {
+        return Err(ReadMetadataError::Limit {
+            path: path.to_path_buf(),
+            source: ReadError::MaxJsonBytes,
+        });
+    }
+    check_json_depth(&bytes, limits.max_depth).map_err(|source| ReadMetadataError::Limit {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    serde_json::from_slice(&bytes).map_err(|source| ReadMetadataError::Parse {
         path: path.to_path_buf(),
         source,
     })
-}
-
-/// Reads a file, refusing symbolic links, pipes and anything else that isn't a regular file.
-///
-/// The check and the read are separate steps. This guards against what's in a project, not
-/// against another process swapping the file in between.
-fn read_regular_file(path: &Path) -> io::Result<String> {
-    if fs::symlink_metadata(path)?.file_type().is_file() {
-        fs::read_to_string(path)
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ))
-    }
 }

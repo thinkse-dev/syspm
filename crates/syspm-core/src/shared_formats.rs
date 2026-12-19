@@ -6,8 +6,14 @@
 //! stops at the first error, checking in the order shared-formats.md section 8 gives. The value
 //! checks (`check_path`, `check_url`, `check_commit`, `check_sha256`) apply section 6, and each
 //! reports a single code for a bad value.
+//!
+//! The bounded read and the depth scan here are shared with the `.project.json` and `.meta.json`
+//! readers, which apply the same limits but not the stricter rules.
 
 use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::Path;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 /// The provisional default for `maxJsonBytes` (docs/specs/safety.md section 6): 16 MiB.
@@ -183,6 +189,33 @@ impl Default for JsonLimits {
     }
 }
 
+/// Reads up to `maxJsonBytes + 1` bytes of the JSON file at `path`: a shared-format file, or a
+/// `.project.json` or `.meta.json`. That's enough for the reader to report a file that is too big
+/// without reading it in full. See [`read_bounded`].
+pub(crate) fn read_json_file(path: &Path, limits: JsonLimits) -> io::Result<Vec<u8>> {
+    let limit = u64::try_from(limits.max_bytes).map_or(u64::MAX, |n| n.saturating_add(1));
+    read_bounded(path, limit)
+}
+
+/// Reads up to `limit` bytes of the regular file at `path`.
+///
+/// Anything that isn't a regular file is an [`io::ErrorKind::InvalidInput`] error: a symbolic
+/// link, even one to a regular file, a named pipe, a directory or a device. The type is checked
+/// before the file is opened, so a pipe is never opened. The check and the read are separate
+/// steps, so this guards against what a workspace contains, not against another process that
+/// changes the file in between.
+fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    if !fs::symlink_metadata(path)?.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// Parses a JSON text with the reading rules of the shared resolution formats.
 ///
 /// The checks run in the order of docs/specs/shared-formats.md section 8, and the first error is
@@ -236,6 +269,38 @@ pub fn read_document(
         Some(JsonValue::String(_)) => Err(ReadError::UnsupportedFormat),
         _ => Err(ReadError::MissingFormat),
     }
+}
+
+/// Checks that objects and arrays in `bytes` nest at most `max_depth` levels, without parsing
+/// (docs/specs/safety.md section 6). Brackets inside strings don't count.
+pub(crate) fn check_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), ReadError> {
+    let mut depth: usize = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in bytes {
+        if in_string {
+            if escaped {
+                escaped = false
+            } else if byte == b'\\' {
+                escaped = true
+            } else if byte == b'"' {
+                in_string = false
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b'[' | b'{' => {
+                    depth += 1;
+                    if depth > max_depth {
+                        return Err(ReadError::MaxJsonDepth);
+                    }
+                }
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Checks a shared path (docs/specs/shared-formats.md section 6, with the segment rules of

@@ -4,8 +4,8 @@ use common::{fixture, write_file};
 use std::fs;
 use std::path::Path;
 use syspm_core::{
-    Diagnostic, ProjectManifest, ProjectMetadata, Severity, read_manifest, read_metadata,
-    validate_manifest, validate_metadata,
+    Diagnostic, JsonLimits, ProjectManifest, ProjectMetadata, Severity, read_manifest,
+    read_metadata, validate_manifest, validate_metadata,
 };
 use tempfile::TempDir;
 
@@ -25,14 +25,14 @@ fn manifest(contents: &str) -> ProjectManifest {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(".project.json");
     fs::write(&path, contents).unwrap();
-    read_manifest(&path).unwrap()
+    read_manifest(&path, JsonLimits::default()).unwrap()
 }
 
 /// Writes `contents` as the project's `.meta.json`, then reads and validates it.
 fn validate(root: &Path, contents: &str) -> Vec<Diagnostic> {
     let path = root.join(".meta.json");
     fs::write(&path, contents).unwrap();
-    let metadata: ProjectMetadata = read_metadata(&path).unwrap();
+    let metadata: ProjectMetadata = read_metadata(&path, JsonLimits::default()).unwrap();
     validate_metadata(root, Some(&metadata))
 }
 
@@ -71,8 +71,8 @@ fn valid_fixture_projects_produce_no_diagnostics() {
         "toolkit-archive",
     ] {
         let root = fixture(name);
-        let manifest = read_manifest(&root.join(".project.json")).unwrap();
-        let metadata = read_metadata(&root.join(".meta.json")).unwrap();
+        let manifest = read_manifest(&root.join(".project.json"), JsonLimits::default()).unwrap();
+        let metadata = read_metadata(&root.join(".meta.json"), JsonLimits::default()).unwrap();
         assert_eq!(validate_manifest(&manifest), [], "{name}");
         assert_eq!(validate_metadata(&root, Some(&metadata)), [], "{name}");
     }
@@ -81,7 +81,7 @@ fn valid_fixture_projects_produce_no_diagnostics() {
 #[test]
 fn project_without_metadata_only_warns() {
     let root = fixture("controller");
-    let manifest = read_manifest(&root.join(".project.json")).unwrap();
+    let manifest = read_manifest(&root.join(".project.json"), JsonLimits::default()).unwrap();
     assert_eq!(validate_manifest(&manifest), []);
     assert_eq!(rule_ids(&validate_metadata(&root, None)), ["meta-missing"]);
 }
@@ -89,13 +89,13 @@ fn project_without_metadata_only_warns() {
 #[test]
 fn every_problem_is_reported_in_deterministic_order() {
     let root = fixture("invalid-metadata");
-    let manifest = read_manifest(&root.join(".project.json")).unwrap();
+    let manifest = read_manifest(&root.join(".project.json"), JsonLimits::default()).unwrap();
     assert_eq!(
         rule_ids(&validate_manifest(&manifest)),
         ["project-website-iri", "project-usage-iri"]
     );
 
-    let metadata = read_metadata(&root.join(".meta.json")).unwrap();
+    let metadata = read_metadata(&root.join(".meta.json"), JsonLimits::default()).unwrap();
     let diagnostics = validate_metadata(&root, Some(&metadata));
     assert_eq!(
         rule_ids(&diagnostics),
@@ -681,7 +681,7 @@ mod unix {
         let dir = project();
         let path = dir.path().join(".meta.json");
         fs::write(&path, metadata_json("{}", "{}")).unwrap();
-        let parsed = read_metadata(&path).unwrap();
+        let parsed = read_metadata(&path, JsonLimits::default()).unwrap();
 
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o000)).unwrap();
         let readable = fs::read_dir(dir.path()).is_ok();

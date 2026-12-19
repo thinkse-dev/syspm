@@ -100,7 +100,11 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
 - Reads every Table 12 property of `.project.json` (`read_manifest`) and every
   Table 13 property of `.meta.json` (`read_metadata`), checking JSON structure
   and types only. Properties the schema doesn't define are kept
-  (`additional_properties`).
+  (`additional_properties`). Both readers apply the JSON limits of
+  [specs/safety.md](specs/safety.md) section 6 (`JsonLimits`) before parsing.
+  A file over `maxJsonBytes` is refused without being read in full, and nesting
+  deeper than `maxJsonDepth` is refused before `serde_json` sees it.
+  `inspect_project` uses the default limits.
 - Validates both files against the spec and the files on disk
   (`validate_manifest`, `validate_metadata`). It reports every problem at once
   as a `Diagnostic` with a stable rule identifier and a severity, and verifies
@@ -127,6 +131,18 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   checked by version until content digests are computed. Package cycles,
   unused overrides and unused root bindings are refused. Nothing writes the
   lock yet.
+- Treats a package cycle as a cycle of usages between packages. Resolution
+  reads only the usages in each `.project.json`, never model files, so imports
+  between model files, cyclic or not, never make one.
+- Checks every selection, entry path, root and binding path one segment at a
+  time without following links ([specs/safety.md](specs/safety.md) section 4).
+  A link in any segment is `path-through-link`, even one whose target is inside
+  the workspace. The check uses `lstat` and then reads, so it guards against
+  what the workspace contains, not against another process changing it in
+  between. `resolve` takes `ResolveLimits`: the JSON limits for every file it
+  reads, and `maxPackages`, which caps the packages of each closure on its own,
+  provided ones included. So one root's result doesn't depend on which other
+  roots are resolved.
 - Reports what a user needs to find the cause of a failed resolution, following
   the Diagnostics part of [specs/sources.md](specs/sources.md) section 6. A
   failure found while walking or checking results names the packages between

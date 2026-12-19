@@ -14,9 +14,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use syspm_core::{
     Binding, BindingOrigin, Choice, Closure, Cycle, Difference, InvalidDocument, JsonLimits,
-    Override, Package, PathKind, ProviderSetSelection, ReadManifestError, Resolution, ResolveError,
-    ResolvedOrigin, RootBinding, Tree, Usage, UsageRequirement, UsageResult, UsedBy, Variant,
-    VersionMismatch, read_sources_file, resolve,
+    Override, Package, PathKind, ProviderSetSelection, ReadError, ReadManifestError, Resolution,
+    ResolveError, ResolveLimits, ResolvedOrigin, RootBinding, Tree, Usage, UsageRequirement,
+    UsageResult, UsedBy, Variant, VersionMismatch, read_sources_file, resolve,
 };
 use tempfile::TempDir;
 
@@ -33,7 +33,7 @@ fn resolve_case(name: &str) -> (TempDir, Result<Resolution, ResolveError>, Strin
     let (state, expected) = resolution_case(name);
     let dir = tempfile::tempdir().unwrap();
     write_workspace(&state, dir.path());
-    let result = resolve(dir.path(), JsonLimits::default());
+    let result = resolve(dir.path(), ResolveLimits::default());
     (dir, result, expected)
 }
 
@@ -98,7 +98,7 @@ fn an_invalid_sources_file_is_named_with_its_errors_as_the_source() {
 #[test]
 fn a_missing_sources_file_cannot_be_read() {
     let dir = tempfile::tempdir().unwrap();
-    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    let error = resolve(dir.path(), ResolveLimits::default()).unwrap_err();
     let path = sources_file(dir.path());
     assert!(
         matches!(&error, ResolveError::UnreadableSources { path: p, .. } if *p == path),
@@ -117,7 +117,7 @@ fn a_missing_sources_file_cannot_be_read() {
 fn a_directory_in_place_of_the_sources_file_cannot_be_read() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(sources_file(dir.path())).unwrap();
-    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    let error = resolve(dir.path(), ResolveLimits::default()).unwrap_err();
     assert!(
         matches!(error, ResolveError::UnreadableSources { .. }),
         "{error:?}"
@@ -188,8 +188,19 @@ fn selecting_valid(text: &str) -> Value {
     selecting(text, &sha256_hex(text.as_bytes()))
 }
 
+/// The default limits, with `json` for the files read.
+fn with_json(json: JsonLimits) -> ResolveLimits {
+    ResolveLimits {
+        json,
+        ..ResolveLimits::default()
+    }
+}
+
 /// Writes `state` into a new temporary directory and resolves it with `limits`.
-fn resolve_state(state: &Value, limits: JsonLimits) -> (TempDir, Result<Resolution, ResolveError>) {
+fn resolve_state(
+    state: &Value,
+    limits: ResolveLimits,
+) -> (TempDir, Result<Resolution, ResolveError>) {
     let dir = tempfile::tempdir().unwrap();
     write_workspace(state, dir.path());
     let result = resolve(dir.path(), limits);
@@ -199,7 +210,7 @@ fn resolve_state(state: &Value, limits: JsonLimits) -> (TempDir, Result<Resoluti
 #[test]
 fn an_entry_whose_content_has_another_version_is_a_content_mismatch() {
     let text = description(json!({"path": "vendor/units-library"}), "0.2.0");
-    let (dir, result) = resolve_state(&selecting_valid(&text), JsonLimits::default());
+    let (dir, result) = resolve_state(&selecting_valid(&text), ResolveLimits::default());
     let error = result.unwrap_err();
     assert_eq!(error.code(), "provider-set-content-mismatch");
     match error {
@@ -226,7 +237,7 @@ fn a_directory_in_place_of_a_description_is_missing() {
     let path = dir.path().join(DESCRIPTION);
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
-    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    let error = resolve(dir.path(), ResolveLimits::default()).unwrap_err();
     assert!(
         matches!(&error, ResolveError::ProviderSetMissing { path: p, .. } if *p == path),
         "{error:?}"
@@ -267,7 +278,7 @@ fn an_entry_with_a_git_or_archive_origin_is_unavailable() {
     ];
     for origin in origins {
         let text = description(origin.clone(), "0.1.0");
-        let (dir, result) = resolve_state(&selecting_valid(&text), JsonLimits::default());
+        let (dir, result) = resolve_state(&selecting_valid(&text), ResolveLimits::default());
         let error = result.unwrap_err();
         assert_eq!(error.code(), "provider-set-content-unavailable", "{origin}");
         let path = dir.path().join(DESCRIPTION);
@@ -285,7 +296,7 @@ fn an_entry_with_a_git_or_archive_origin_is_unavailable() {
 #[test]
 fn an_entry_whose_path_holds_no_project_is_unavailable() {
     let text = description(json!({"path": "vendor/no-such-library"}), "0.1.0");
-    let (dir, result) = resolve_state(&selecting_valid(&text), JsonLimits::default());
+    let (dir, result) = resolve_state(&selecting_valid(&text), ResolveLimits::default());
     let expected = (dir.path().join(DESCRIPTION), UNITS.to_owned());
     assert_eq!(content_unavailable(result), expected);
 }
@@ -295,7 +306,7 @@ fn an_entry_whose_manifest_is_invalid_is_invalid_content() {
     let text = description(json!({"path": "vendor/units-library"}), "0.1.0");
     let edits = json!({"tree": {"vendor/units-library/.project.json": "not JSON\n"}});
     let state = patched(&selecting_valid(&text), &edits);
-    let (dir, result) = resolve_state(&state, JsonLimits::default());
+    let (dir, result) = resolve_state(&state, ResolveLimits::default());
     let error = result.unwrap_err();
     assert_eq!(error.code(), "provider-set-content-invalid");
     let description = dir.path().join(DESCRIPTION);
@@ -329,7 +340,7 @@ fn a_description_that_cannot_be_read_is_unreadable() {
     if fs::read(&path).is_ok() {
         return; // Running as root: permissions are not enforced.
     }
-    let error = resolve(dir.path(), JsonLimits::default()).unwrap_err();
+    let error = resolve(dir.path(), ResolveLimits::default()).unwrap_err();
     assert!(
         matches!(&error, ResolveError::UnreadableProviderSet { path: p, .. } if *p == path),
         "{error:?}"
@@ -355,7 +366,7 @@ fn a_description_too_big_is_invalid_whatever_its_selected_sha256() {
             ..JsonLimits::default()
         };
         assert!(text.len() > limits.max_bytes);
-        let error = resolve(dir.path(), limits).unwrap_err();
+        let error = resolve(dir.path(), with_json(limits)).unwrap_err();
         let ResolveError::InvalidProviderSet { source, .. } = &error else {
             panic!("{sha256}: {error:?}");
         };
@@ -428,7 +439,7 @@ fn is_ambiguous(result: &Result<Resolution, ResolveError>) -> bool {
 
 #[test]
 fn an_ambiguous_iri_names_the_root_the_iri_and_the_description() {
-    let (dir, result) = resolve_state(&providing_units(&json!({})), JsonLimits::default());
+    let (dir, result) = resolve_state(&providing_units(&json!({})), ResolveLimits::default());
     let error = result.unwrap_err();
     assert_eq!(error.code(), "ambiguous-iri");
     let description = dir.path().join(DESCRIPTION);
@@ -455,7 +466,7 @@ fn a_root_binding_for_a_provided_iri_is_ambiguous() {
         "bindings": bindings_without_units(),
         "root_bindings": [units_directory_binding(UNITS, Some("."))],
     }));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     assert_eq!(ambiguity(result), (".".to_owned(), UNITS.to_owned()));
 }
 
@@ -470,7 +481,7 @@ fn a_root_binding_of_another_root_is_not_ambiguous() {
         "provider_set": null,
         "root_provider_sets": [{"root": SECOND_ROOT, "providerSet": selection_of(&units_set())}],
     }));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     assert!(!is_ambiguous(&result), "{result:?}");
 }
 
@@ -480,7 +491,7 @@ fn a_null_root_selection_keeps_the_workspace_set_out_of_its_root() {
     let state = providing_units(&json!({
         "root_provider_sets": [{"root": ".", "providerSet": null}],
     }));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     assert!(!is_ambiguous(&result), "{result:?}");
 }
 
@@ -489,7 +500,7 @@ fn a_null_root_selection_keeps_the_workspace_set_out_of_its_root() {
 #[test]
 fn the_first_ambiguous_root_in_utf8_order_is_reported() {
     let state = providing_units(&json!({"roots": [SECOND_ROOT, "."]}));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     assert_eq!(ambiguity(result), (".".to_owned(), UNITS.to_owned()));
 }
 
@@ -508,7 +519,7 @@ fn a_bound_and_provided_iri_is_ambiguous_when_nothing_uses_it() {
         .unwrap()
         .push(units_directory_binding(UNUSED, None));
     let state = patched(&selecting_valid(&text), &json!({"bindings": bindings}));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     assert_eq!(ambiguity(result), (".".to_owned(), UNUSED.to_owned()));
 }
 
@@ -557,7 +568,7 @@ fn rebinding(iri: &str, binding: Value) -> Value {
 /// Applies `edits` to the freshness base state, then writes and resolves it with the default
 /// limits.
 fn resolve_edited(edits: &Value) -> (TempDir, Result<Resolution, ResolveError>) {
-    resolve_state(&patched(&freshness_base(), edits), JsonLimits::default())
+    resolve_state(&patched(&freshness_base(), edits), ResolveLimits::default())
 }
 
 /// The root and IRI of an `unbound-iri` error. Panics, showing `result`, if it is anything else.
@@ -579,7 +590,7 @@ fn unavailable(result: Result<Resolution, ResolveError>) -> (String, String) {
 
 #[test]
 fn the_base_state_resolves() {
-    let (_dir, result) = resolve_state(&freshness_base(), JsonLimits::default());
+    let (_dir, result) = resolve_state(&freshness_base(), ResolveLimits::default());
     assert!(result.is_ok(), "{result:?}");
 }
 
@@ -748,7 +759,7 @@ fn a_binding_nothing_reaches_is_never_read() {
 #[test]
 fn a_provided_iri_needs_no_binding() {
     let state = providing_units(&json!({"bindings": bindings_without_units()}));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     assert!(result.is_ok(), "{result:?}");
 }
 
@@ -868,7 +879,7 @@ fn strings<const N: usize>(items: [&str; N]) -> [String; N] {
 
 #[test]
 fn the_base_state_resolves_to_its_closure() {
-    let (_dir, result) = resolve_state(&freshness_base(), JsonLimits::default());
+    let (_dir, result) = resolve_state(&freshness_base(), ResolveLimits::default());
     let closures = closures(result);
     assert_eq!(closures.keys().collect::<Vec<_>>(), ["."]);
 
@@ -1056,7 +1067,7 @@ fn a_tree_is_owned_by_its_root_in_its_closure_and_by_its_package_in_others() {
 #[test]
 fn a_provided_package_is_bound_at_its_entry_version_and_records_no_binding() {
     let state = providing_units(&json!({"bindings": bindings_without_units()}));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     let closure = closures(result).remove(".").unwrap();
     assert_eq!(
         closure.trees["libs/component-library"].usages,
@@ -1293,7 +1304,7 @@ fn provided_packages_that_use_each_other_are_not_a_cycle() {
     let edits = json!({"tree": tree, "bindings": bindings_without_units()});
     let (_dir, result) = resolve_state(
         &patched(&selecting_valid(&text), &edits),
-        JsonLimits::default(),
+        ResolveLimits::default(),
     );
     let closure = closures(result).remove(".").unwrap();
     assert!(matches!(closure.packages[UNITS], Package::Provided { .. }));
@@ -1332,7 +1343,7 @@ fn every_package_on_every_cycle_of_the_root_is_reported() {
 fn the_first_cycle_is_in_the_first_root_in_utf8_order() {
     let (state, _) = resolution_case("package-cycle");
     let state = patched(&state, &json!({"roots": [SECOND_ROOT, "."]}));
-    let (_dir, result) = resolve_state(&state, JsonLimits::default());
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
     assert_eq!(cycle(result), (".".to_owned(), owned(&[COMPONENT, UNITS])));
 }
 
@@ -1347,7 +1358,7 @@ fn results_are_checked_in_every_root_before_cycles() {
             "apps/test-rig/.project.json": manifest("test-rig", "0.1.0", &[(GAUGE, Some("0.3.0"))]),
         },
     });
-    let (_dir, result) = resolve_state(&patched(&state, &edits), JsonLimits::default());
+    let (_dir, result) = resolve_state(&patched(&state, &edits), ResolveLimits::default());
     assert_eq!(
         mismatch(result),
         strings(["apps/test-rig", "apps/test-rig", GAUGE, "0.3.0", "0.1.0"])
@@ -1487,7 +1498,7 @@ fn unused_overrides_are_reported_before_unused_root_bindings() {
 fn cycles_are_reported_before_unused_inputs() {
     let (state, _) = resolution_case("package-cycle");
     let edits = json!({"overrides": [override_json(".", GAUGE, "0.1.0", "0.1.1")]});
-    let (_dir, result) = resolve_state(&patched(&state, &edits), JsonLimits::default());
+    let (_dir, result) = resolve_state(&patched(&state, &edits), ResolveLimits::default());
     assert_eq!(cycle(result), (".".to_owned(), owned(&[COMPONENT, UNITS])));
 }
 
@@ -1739,7 +1750,7 @@ fn with_gauge_copy(edits: &mut Value) {
 
 #[test]
 fn a_single_root_has_no_differences() {
-    let (_dir, result) = resolve_state(&freshness_base(), JsonLimits::default());
+    let (_dir, result) = resolve_state(&freshness_base(), ResolveLimits::default());
     assert!(differences(result).is_empty());
 }
 
@@ -1793,7 +1804,7 @@ fn a_root_selection_and_a_root_binding_cause_a_difference() {
         "root_bindings": [units_directory_binding(UNITS, Some(TEST_RIG))],
         "root_provider_sets": [{"root": TEST_RIG, "providerSet": null}],
     });
-    let (_dir, result) = resolve_state(&providing_units(&edits), JsonLimits::default());
+    let (_dir, result) = resolve_state(&providing_units(&edits), ResolveLimits::default());
     let differences = differences(result);
     assert_eq!(differences.len(), 1, "{differences:?}");
     assert_eq!(differences[0].iri, UNITS);
@@ -2030,14 +2041,14 @@ fn a_root_binding_behind_the_bound_version_is_named() {
 fn a_provider_set_behind_the_bound_version_is_named() {
     let mut edits = component_using_units_at("0.2.0");
     edits["bindings"] = bindings_without_units();
-    let (_dir, result) = resolve_state(&providing_units(&edits), JsonLimits::default());
+    let (_dir, result) = resolve_state(&providing_units(&edits), ResolveLimits::default());
     assert_eq!(
         mismatch_details(result).chosen_by,
         Choice::WorkspaceSelection
     );
 
     edits["root_provider_sets"] = json!([{"root": ".", "providerSet": selection_of(&units_set())}]);
-    let (_dir, result) = resolve_state(&providing_units(&edits), JsonLimits::default());
+    let (_dir, result) = resolve_state(&providing_units(&edits), ResolveLimits::default());
     assert_eq!(mismatch_details(result).chosen_by, Choice::RootSelection);
 }
 
@@ -2219,4 +2230,544 @@ fn each_component_names_one_cycle_in_order_of_its_entry() {
         cycles(Err(error)),
         [way(&[], &[COMPONENT]), way(&[], &[GAUGE, UNITS])]
     );
+}
+
+// ---- JSON limits on manifests (sources.md section 6, Links and limits)
+
+/// Limits small enough for a padded manifest to exceed, and large enough for every other file
+/// of the freshness base state.
+const SMALL_JSON: JsonLimits = JsonLimits {
+    max_bytes: 8192,
+    max_depth: 64,
+};
+
+/// Edits making the base state's `.project.json` at `path` one byte longer than
+/// [`SMALL_JSON`] allows, by padding it with spaces. It is still a valid manifest.
+fn oversized_manifest(path: &str) -> Value {
+    let mut text = serde_json::to_string_pretty(&freshness_base()["tree"][path]["json"]).unwrap();
+    text.push_str(&" ".repeat(SMALL_JSON.max_bytes + 1 - text.len()));
+    json!({"tree": {path: text}})
+}
+
+/// Whether `source` is the error of a manifest over `maxJsonBytes`.
+fn over_max_json_bytes(source: &ReadManifestError) -> bool {
+    matches!(
+        source,
+        ReadManifestError::Limit {
+            source: ReadError::MaxJsonBytes,
+            ..
+        }
+    )
+}
+
+#[test]
+fn the_base_state_resolves_within_the_small_limits() {
+    let (_dir, result) = resolve_state(&freshness_base(), with_json(SMALL_JSON));
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn a_root_manifest_over_a_limit_is_an_invalid_root_manifest() {
+    let state = patched(&freshness_base(), &oversized_manifest(".project.json"));
+    let (_dir, result) = resolve_state(&state, with_json(SMALL_JSON));
+    match result {
+        Err(ResolveError::InvalidRootManifest { root, source }) => {
+            assert_eq!(root, ".");
+            assert!(over_max_json_bytes(&source), "{source:?}");
+        }
+        other => panic!("not invalid-root-manifest: {other:?}"),
+    }
+}
+
+#[test]
+fn a_package_manifest_over_a_limit_is_an_invalid_package_manifest() {
+    let edits = oversized_manifest("libs/component-library/.project.json");
+    let state = patched(&freshness_base(), &edits);
+    let (_dir, result) = resolve_state(&state, with_json(SMALL_JSON));
+    match result {
+        Err(ResolveError::InvalidPackageManifest { iri, source, .. }) => {
+            assert_eq!(iri, COMPONENT);
+            assert!(over_max_json_bytes(&source), "{source:?}");
+        }
+        other => panic!("not invalid-package-manifest: {other:?}"),
+    }
+}
+
+/// units-library is provided by the selected set, and its manifest is over the limit.
+#[test]
+fn an_entry_manifest_over_a_limit_is_invalid_provider_set_content() {
+    let state = providing_units(&oversized_manifest("vendor/units-library/.project.json"));
+    let (_dir, result) = resolve_state(&state, with_json(SMALL_JSON));
+    match result {
+        Err(ResolveError::ProviderSetContentInvalid { iri, source, .. }) => {
+            assert_eq!(iri, UNITS);
+            assert!(over_max_json_bytes(&source), "{source:?}");
+        }
+        other => panic!("not provider-set-content-invalid: {other:?}"),
+    }
+}
+
+/// The resolver passes its limits to every manifest it reads, not the defaults. Depth is the
+/// other limit, so it is checked too.
+#[test]
+fn a_manifest_nested_too_deep_for_the_given_limits_is_refused() {
+    let limits = JsonLimits {
+        max_depth: 8,
+        ..JsonLimits::default()
+    };
+    let edits = json!({
+        "tree": {
+            "libs/component-library/.project.json":
+                r#"{"name": "component-library", "version": "0.1.0", "x": [[[[[[[[]]]]]]]]}"#,
+        },
+    });
+    let (_dir, result) = resolve_state(&patched(&freshness_base(), &edits), with_json(limits));
+    match result {
+        Err(ResolveError::InvalidPackageManifest { source, .. }) => assert!(
+            matches!(
+                source,
+                ReadManifestError::Limit {
+                    source: ReadError::MaxJsonDepth,
+                    ..
+                }
+            ),
+            "{source:?}"
+        ),
+        other => panic!("not invalid-package-manifest: {other:?}"),
+    }
+}
+
+// ---- maxPackages (sources.md section 6, Links and limits; safety.md section 6)
+
+/// The default limits, with `max_packages` packages allowed in each closure.
+fn max_packages(max_packages: usize) -> ResolveLimits {
+    ResolveLimits {
+        max_packages,
+        ..ResolveLimits::default()
+    }
+}
+
+/// The root and limit of a `resource-limit:maxPackages` error. Panics, showing `result`, if it
+/// is anything else.
+fn over_max_packages(result: Result<Resolution, ResolveError>) -> (String, usize) {
+    match result {
+        Err(ResolveError::MaxPackages { root, limit }) => (root, limit),
+        other => panic!("not resource-limit:maxPackages: {other:?}"),
+    }
+}
+
+#[test]
+fn the_default_limits_are_the_provisional_defaults() {
+    let limits = ResolveLimits::default();
+    let json = JsonLimits::default();
+    assert_eq!(limits.json.max_bytes, json.max_bytes);
+    assert_eq!(limits.json.max_depth, json.max_depth);
+    assert_eq!(limits.max_packages, 10_000);
+}
+
+/// Root `.` of the base state records three packages: component-library, gauge-library and
+/// units-library.
+#[test]
+fn a_closure_of_exactly_max_packages_resolves() {
+    let (_dir, result) = resolve_state(&freshness_base(), max_packages(3));
+    assert_eq!(closures(result)["."].packages.len(), 3);
+}
+
+#[test]
+fn a_closure_over_max_packages_names_the_root_and_the_limit() {
+    let (_dir, result) = resolve_state(&freshness_base(), max_packages(2));
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "resource-limit:maxPackages");
+    let message = error.to_string();
+    assert!(message.contains("root ."), "{message}");
+    assert!(message.contains('2'), "{message}");
+    assert!(error.source().is_none(), "{error:?}");
+    assert_eq!(over_max_packages(Err(error)), (".".to_owned(), 2));
+}
+
+/// units-library comes from the provider set instead of a binding. Only two packages are bound,
+/// so the closure is over a limit of two only if the provided one counts.
+#[test]
+fn provided_packages_count() {
+    let state = providing_units(&json!({"bindings": bindings_without_units()}));
+    let (_dir, result) = resolve_state(&state, max_packages(3));
+    let closure = closures(result).remove(".").unwrap();
+    assert!(matches!(closure.packages[UNITS], Package::Provided { .. }));
+
+    let (_dir, result) = resolve_state(&state, max_packages(2));
+    assert_eq!(over_max_packages(result), (".".to_owned(), 2));
+}
+
+/// Root `.` records three packages, the second root one (units-library), and a third root one
+/// that no other closure has. Summed, or counted once across closures, that's five or four, but
+/// each closure is within a limit of three.
+#[test]
+fn the_limit_applies_to_each_closure_on_its_own() {
+    let mut bindings = freshness_base()["bindings"].clone();
+    bindings
+        .as_array_mut()
+        .unwrap()
+        .push(units_directory_binding(UNUSED, None));
+    let edits = json!({
+        "roots": [".", SECOND_ROOT, "other"],
+        "bindings": bindings,
+        "tree": {"other/.project.json": manifest("other", "1.0.0", &[(UNUSED, None)])},
+    });
+    let (_dir, result) = resolve_state(&patched(&freshness_base(), &edits), max_packages(3));
+    let closures = closures(result);
+    let sizes: Vec<usize> = closures.values().map(|c| c.packages.len()).collect();
+    assert_eq!(sizes, [3, 1, 1]);
+}
+
+/// Both roots are over a limit of zero. The file lists them out of order, and `.` is reported
+/// because roots are walked in UTF-8 order.
+#[test]
+fn the_first_root_over_max_packages_in_utf8_order_is_reported() {
+    let edits = json!({"roots": [SECOND_ROOT, "."]});
+    let (_dir, result) = resolve_state(&patched(&freshness_base(), &edits), max_packages(0));
+    assert_eq!(over_max_packages(result), (".".to_owned(), 0));
+}
+
+/// units-library's version no longer meets component-library's constraint, which step 6 would
+/// report. The limit is a step 5 failure, so it comes first.
+#[test]
+fn max_packages_is_reported_before_a_version_mismatch() {
+    let edits = json!({
+        "tree": {"vendor/units-library/.project.json": manifest("units-library", "0.2.0", &[])},
+    });
+    let state = patched(&freshness_base(), &edits);
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
+    assert_eq!(result.unwrap_err().code(), "version-mismatch");
+
+    let (_dir, result) = resolve_state(&state, max_packages(2));
+    assert_eq!(over_max_packages(result), (".".to_owned(), 2));
+}
+
+/// A root with no usages records no packages, so even a limit of zero allows it.
+#[test]
+fn a_root_without_packages_resolves_with_a_limit_of_zero() {
+    let edits = json!({
+        "bindings": [],
+        "provider_set": null,
+        "tree": {".project.json": manifest("vehicle-model", "0.1.0", &[])},
+    });
+    let (_dir, result) = resolve_state(&patched(&freshness_base(), &edits), max_packages(0));
+    assert!(closures(result)["."].packages.is_empty());
+}
+
+// ---- Links (sources.md section 6, Links and limits; safety.md section 4)
+
+/// Tests of `path-through-link`. They make real symbolic links, so they run only on Unix.
+#[cfg(unix)]
+mod links {
+    use super::*;
+    use crate::common::{fixture, write_file};
+    use std::os::unix::fs::symlink;
+
+    /// The IRI that a `links` case binds to its path.
+    const PKG: &str = "https://example.invalid/links/pkg.kpar";
+
+    /// The path and the link of a `path-through-link` error. Panics, showing `result`, if it is
+    /// anything else.
+    fn through_link(result: Result<Resolution, ResolveError>) -> (String, String) {
+        match result {
+            Err(ResolveError::PathThroughLink { path, link }) => (path, link),
+            other => panic!("not path-through-link: {other:?}"),
+        }
+    }
+
+    /// Writes each file of `files`, a path mapped to its text, below `base`. `null` is no files.
+    fn write_files(base: &Path, files: &Value) {
+        let Some(files) = files.as_object() else {
+            return;
+        };
+        for (path, text) in files {
+            write_file(&base.join(path), text.as_str().unwrap());
+        }
+    }
+
+    /// Makes a symbolic link at `link` in `workspace` to `target`, creating its parents.
+    fn link_to(workspace: &Path, link: &str, target: &Path) {
+        let link = workspace.join(link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(target, link).unwrap();
+    }
+
+    /// Everything below `dir`, keyed by its path relative to `dir`. A file maps to its bytes, a
+    /// link to its target, and a directory to nothing. Links are not followed.
+    fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut entries = BTreeMap::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(current) = pending.pop() {
+            for entry in fs::read_dir(&current).unwrap() {
+                let path = entry.unwrap().path();
+                let kind = fs::symlink_metadata(&path).unwrap().file_type();
+                let contents = if kind.is_symlink() {
+                    fs::read_link(&path)
+                        .unwrap()
+                        .into_os_string()
+                        .into_encoded_bytes()
+                } else if kind.is_dir() {
+                    pending.push(path.clone());
+                    Vec::new()
+                } else {
+                    fs::read(&path).unwrap()
+                };
+                entries.insert(path.strip_prefix(dir).unwrap().to_path_buf(), contents);
+            }
+        }
+        entries
+    }
+
+    /// The link of a `links` case that `path` passes through: the link at `path` itself or at
+    /// one of the directories leading to it.
+    fn link_on(case: &Value, path: &str) -> String {
+        case["links"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .find(|link| path == *link || path.starts_with(&format!("{link}/")))
+            .unwrap()
+            .clone()
+    }
+
+    /// Builds the workspace of a `links` case and resolves it.
+    ///
+    /// `root-is-link` makes the case's path the only root. Every other case makes it a live
+    /// binding of [`PKG`], which root `.` uses without a constraint. Links to `outside:` point
+    /// into a second temporary directory, which must be unchanged afterwards.
+    fn run_links_case(case: &Value) {
+        let name = case["name"].as_str().unwrap();
+        let path = case["path"].as_str().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        write_files(workspace.path(), &case["tree"]);
+        write_files(outside.path(), &case["outside"]);
+        for (link, target) in case["links"].as_object().into_iter().flatten() {
+            let target = match target.as_str().unwrap().split_once(':') {
+                Some(("outside", rest)) => outside.path().join(rest),
+                Some(("workspace", rest)) => workspace.path().join(rest),
+                _ => panic!("{name}: unknown link target {target}"),
+            };
+            link_to(workspace.path(), link, &target);
+        }
+        let mut sources = json!({
+            "format": "project-sources-v1",
+            "roots": ["."],
+            "bindings": [{"iri": PKG, "kind": "live", "origin": {"path": path}}],
+            "rootBindings": [],
+            "overrides": [],
+            "providerSet": null,
+            "rootProviderSets": [],
+        });
+        if name == "root-is-link" {
+            sources["roots"] = json!([path]);
+            sources["bindings"] = json!([]);
+        } else {
+            let root = json!({"name": "ws", "version": "1.0.0", "usage": [{"resource": PKG}]});
+            write_file(&workspace.path().join(".project.json"), &root.to_string());
+        }
+        write_file(&sources_file(workspace.path()), &sources.to_string());
+
+        let before = snapshot(outside.path());
+        let result = resolve(workspace.path(), ResolveLimits::default());
+        assert_eq!(snapshot(outside.path()), before, "{name}: outside changed");
+        match case["expected"].as_str().unwrap() {
+            "ok" => assert!(result.is_ok(), "{name}: {result:?}"),
+            code => {
+                let error = result.unwrap_err();
+                assert_eq!(error.code(), code, "{name}: {error:?}");
+                assert_eq!(
+                    through_link(Err(error)),
+                    (path.to_owned(), link_on(case, path)),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_resolve_case_of_the_safety_links_group() {
+        let text = fs::read_to_string(fixture("safety/cases.json")).unwrap();
+        let vectors: Value = serde_json::from_str(&text).unwrap();
+        let cases: Vec<&Value> = vectors["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|case| case["op"] == "resolve")
+            .collect();
+        assert_eq!(cases.len(), 5);
+        for case in cases {
+            run_links_case(case);
+        }
+    }
+
+    /// Writes `state`, makes a link at `link` to `target` (both workspace paths), and resolves.
+    /// Every target is inside the workspace, which doesn't make a link acceptable.
+    fn resolve_with_link(
+        state: &Value,
+        link: &str,
+        target: &str,
+    ) -> Result<Resolution, ResolveError> {
+        let dir = tempfile::tempdir().unwrap();
+        write_workspace(state, dir.path());
+        link_to(dir.path(), link, &dir.path().join(target));
+        resolve(dir.path(), ResolveLimits::default())
+    }
+
+    /// A captured binding of units-library to `path`.
+    fn units_at(path: &str) -> Value {
+        json!({"iri": UNITS, "kind": "captured", "origin": {"path": path}})
+    }
+
+    #[test]
+    fn path_through_link_names_the_path_and_the_link() {
+        let edits = json!({"bindings": rebinding(UNITS, units_at("linked/units-library"))});
+        let state = patched(&freshness_base(), &edits);
+        let error = resolve_with_link(&state, "linked", "vendor").unwrap_err();
+        assert_eq!(error.code(), "path-through-link");
+        let message = error.to_string();
+        assert!(message.contains("linked/units-library"), "{message}");
+        assert!(error.source().is_none(), "{error:?}");
+        assert_eq!(
+            through_link(Err(error)),
+            ("linked/units-library".to_owned(), "linked".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_root_binding_through_a_link_is_refused() {
+        let mut binding = units_at("linked/units-library");
+        binding["root"] = Value::from(".");
+        let edits = json!({"bindings": bindings_without_units(), "root_bindings": [binding]});
+        let state = patched(&freshness_base(), &edits);
+        assert_eq!(
+            through_link(resolve_with_link(&state, "linked", "vendor")),
+            ("linked/units-library".to_owned(), "linked".to_owned())
+        );
+    }
+
+    /// A root whose path passes through a link deeper in, not at its last segment.
+    #[test]
+    fn a_second_root_through_a_link_is_refused() {
+        let edits = json!({"roots": [".", "linked/component-library"]});
+        let state = patched(&freshness_base(), &edits);
+        assert_eq!(
+            through_link(resolve_with_link(&state, "linked", "libs")),
+            ("linked/component-library".to_owned(), "linked".to_owned())
+        );
+    }
+
+    /// A link whose target doesn't exist is still a link. Followed, it would be a missing
+    /// package instead.
+    #[test]
+    fn a_dangling_link_is_refused_rather_than_missing() {
+        let binding = json!({"iri": COMPONENT, "kind": "live", "origin": {"path": "libs/gone"}});
+        let state = patched(
+            &freshness_base(),
+            &json!({"bindings": rebinding(COMPONENT, binding)}),
+        );
+        assert_eq!(
+            through_link(resolve_with_link(&state, "libs/gone", "nowhere")),
+            ("libs/gone".to_owned(), "libs/gone".to_owned())
+        );
+    }
+
+    /// Only a binding's directory path is checked for links, not the `.project.json` in it. A
+    /// manifest that is itself a link isn't a regular file, so the directory holds no project.
+    #[test]
+    fn a_manifest_that_is_a_link_is_no_project_rather_than_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        write_workspace(&freshness_base(), dir.path());
+        let manifest = dir.path().join("libs/component-library/.project.json");
+        let target = dir.path().join("elsewhere/.project.json");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::rename(&manifest, &target).unwrap();
+        symlink(&target, &manifest).unwrap();
+
+        let error = resolve(dir.path(), ResolveLimits::default()).unwrap_err();
+        match error {
+            ResolveError::LivePackageMissing { iri, path, .. } => {
+                assert_eq!(iri, COMPONENT);
+                assert_eq!(path, dir.path().join("libs/component-library"));
+            }
+            other => panic!("not live-package-missing: {other:?}"),
+        }
+    }
+
+    /// Only the segments of a path that resolution resolves are checked.
+    #[test]
+    fn a_link_on_no_resolved_path_is_not_refused() {
+        let result = resolve_with_link(&freshness_base(), "docs/vendor", "vendor");
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// The selected path, not its target, is what's written in the sources file.
+    fn selecting_at(text: &str, path: &str) -> Value {
+        let selection = json!({"path": path, "sha256": sha256_hex(text.as_bytes())});
+        patched(&selecting_valid(text), &json!({"provider_set": selection}))
+    }
+
+    /// The set provides units-library, which is also bound, so step 4 would find it ambiguous.
+    /// The link is met first, in step 2.
+    #[test]
+    fn a_selection_through_a_link_is_refused_in_step_2() {
+        let state = selecting_at(&units_set(), "linked/test.provider-set.json");
+        assert_eq!(
+            through_link(resolve_with_link(&state, "linked", "providers")),
+            (
+                "linked/test.provider-set.json".to_owned(),
+                "linked".to_owned()
+            )
+        );
+    }
+
+    /// A selection's last segment is the description itself. As a link, it is refused like any
+    /// other segment, rather than as an unreadable description (assumption: the whole selected
+    /// path is checked, as for a path origin).
+    #[test]
+    fn a_selected_description_that_is_a_link_is_refused() {
+        let path = "providers/linked.provider-set.json";
+        let state = selecting_at(&units_set(), path);
+        assert_eq!(
+            through_link(resolve_with_link(&state, path, DESCRIPTION)),
+            (path.to_owned(), path.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_root_selection_through_a_link_is_refused() {
+        let text = units_set();
+        let selection = json!({
+            "path": "linked/test.provider-set.json",
+            "sha256": sha256_hex(text.as_bytes()),
+        });
+        let edits = json!({
+            "provider_set": null,
+            "root_provider_sets": [{"root": ".", "providerSet": selection}],
+        });
+        let state = patched(&selecting_valid(&text), &edits);
+        assert_eq!(
+            through_link(resolve_with_link(&state, "linked", "providers")),
+            (
+                "linked/test.provider-set.json".to_owned(),
+                "linked".to_owned()
+            )
+        );
+    }
+
+    /// As in step 2, units-library would be ambiguous in step 4, so the link is met first, in
+    /// step 3.
+    #[test]
+    fn an_entry_origin_through_a_link_is_refused_in_step_3() {
+        let text = description(json!({"path": "linked/units-library"}), "0.1.0");
+        assert_eq!(
+            through_link(resolve_with_link(
+                &selecting_valid(&text),
+                "linked",
+                "vendor"
+            )),
+            ("linked/units-library".to_owned(), "linked".to_owned())
+        );
+    }
 }

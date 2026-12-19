@@ -1,19 +1,27 @@
 mod common;
 
-use common::fixture;
+use common::{fixture, json_limits};
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
-use syspm_core::{ProjectMetadata, ReadMetadataError, read_metadata};
+use syspm_core::{JsonLimits, ProjectMetadata, ReadError, ReadMetadataError, read_metadata};
 
 /// Writes `contents` to a `.meta.json` in a new temporary directory and reads it. The directory
 /// is removed when `dir` goes out of scope at the end of this function.
 fn read_temp_metadata(contents: &str) -> (PathBuf, Result<ProjectMetadata, ReadMetadataError>) {
+    read_temp_metadata_with(contents, JsonLimits::default())
+}
+
+/// Like [`read_temp_metadata`], but reads with `limits`.
+fn read_temp_metadata_with(
+    contents: &str,
+    limits: JsonLimits,
+) -> (PathBuf, Result<ProjectMetadata, ReadMetadataError>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(".meta.json");
     std::fs::write(&path, contents).unwrap();
 
-    let result = read_metadata(&path);
+    let result = read_metadata(&path, limits);
     (path, result)
 }
 
@@ -31,7 +39,8 @@ fn assert_parse_error_naming(path: &Path, result: Result<ProjectMetadata, ReadMe
 
 #[test]
 fn reads_every_table_13_property() {
-    let metadata = read_metadata(&fixture("all-properties/.meta.json")).unwrap();
+    let metadata =
+        read_metadata(&fixture("all-properties/.meta.json"), JsonLimits::default()).unwrap();
     assert_eq!(metadata.index.len(), 2);
     assert_eq!(metadata.index["AllProperties"], "AllProperties.sysml");
     assert_eq!(metadata.index["AllPropertiesExtras"], "Extras.sysml");
@@ -55,7 +64,8 @@ fn reads_every_table_13_property() {
 #[test]
 fn maps_iterate_in_sorted_order_regardless_of_file_order() {
     // The fixture lists both maps out of order, and iteration must not depend on that.
-    let metadata = read_metadata(&fixture("all-properties/.meta.json")).unwrap();
+    let metadata =
+        read_metadata(&fixture("all-properties/.meta.json"), JsonLimits::default()).unwrap();
     let names: Vec<&str> = metadata.index.keys().map(String::as_str).collect();
     assert_eq!(names, ["AllProperties", "AllPropertiesExtras"]);
     let paths: Vec<&str> = metadata.checksum.keys().map(String::as_str).collect();
@@ -64,7 +74,11 @@ fn maps_iterate_in_sorted_order_regardless_of_file_order() {
 
 #[test]
 fn reads_required_properties_only() {
-    let metadata = read_metadata(&fixture("common-interfaces/.meta.json")).unwrap();
+    let metadata = read_metadata(
+        &fixture("common-interfaces/.meta.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(metadata.index["CommonInterfaces"], "CommonInterfaces.sysml");
     assert_eq!(metadata.created, "2026-10-30T12:00:00Z");
     assert_eq!(metadata.metamodel, None);
@@ -105,7 +119,11 @@ fn unknown_properties_are_kept() {
 /// See `reads_manifest_written_by_another_tool` in `read_manifest.rs` for where this comes from.
 #[test]
 fn reads_metadata_written_by_another_tool() {
-    let metadata = read_metadata(&fixture("toolkit-archive/.meta.json")).unwrap();
+    let metadata = read_metadata(
+        &fixture("toolkit-archive/.meta.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(Vec::from_iter(metadata.index.keys()), ["UnitsLib"]);
     assert_eq!(metadata.index["UnitsLib"], "UnitsLib.sysml");
     assert_eq!(
@@ -118,7 +136,11 @@ fn reads_metadata_written_by_another_tool() {
 
 #[test]
 fn reads_fixture_additional_properties() {
-    let metadata = read_metadata(&fixture("additional-properties/.meta.json")).unwrap();
+    let metadata = read_metadata(
+        &fixture("additional-properties/.meta.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(
         metadata.additional_properties["x-example-generator"],
         json!("fixture")
@@ -131,7 +153,8 @@ fn reads_fixture_additional_properties() {
 
 #[test]
 fn defined_properties_are_not_additional() {
-    let metadata = read_metadata(&fixture("all-properties/.meta.json")).unwrap();
+    let metadata =
+        read_metadata(&fixture("all-properties/.meta.json"), JsonLimits::default()).unwrap();
     assert!(metadata.additional_properties.is_empty());
     assert!(
         metadata
@@ -146,7 +169,7 @@ fn missing_metadata_is_io_error_naming_path() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(".meta.json");
 
-    let error = read_metadata(&path).unwrap_err();
+    let error = read_metadata(&path, JsonLimits::default()).unwrap_err();
     assert!(matches!(error, ReadMetadataError::Io { .. }));
     assert!(error.to_string().contains(&path.display().to_string()));
 
@@ -286,7 +309,7 @@ fn valid_metadata_symlink_is_io_error_naming_path() {
     )
     .unwrap();
 
-    let error = read_metadata(&dir.path().join(".meta.json")).unwrap_err();
+    let error = read_metadata(&dir.path().join(".meta.json"), JsonLimits::default()).unwrap_err();
     assert!(matches!(error, ReadMetadataError::Io { .. }));
     assert!(
         error
@@ -305,7 +328,122 @@ fn directory_is_io_error() {
     let path = dir.path().join(".meta.json");
     fs::create_dir(&path).unwrap();
 
-    let error = read_metadata(&path).unwrap_err();
+    let error = read_metadata(&path, JsonLimits::default()).unwrap_err();
     assert!(matches!(error, ReadMetadataError::Io { .. }));
     assert!(error.to_string().contains(&path.display().to_string()));
+}
+
+// ---- JSON limits (docs/specs/safety.md section 6)
+
+/// The small limits of the safety vectors: 256 bytes and 4 levels.
+fn test_limits() -> JsonLimits {
+    let text = fs::read_to_string(fixture("safety/cases.json")).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(&text).unwrap();
+    json_limits(&cases["testLimits"])
+}
+
+/// A valid metadata with the extra properties `extra`, for example `, "x": []`, as text.
+fn valid_with(extra: &str) -> String {
+    let mut text = String::from(r#"{"index": {}, "created": "2026-10-30T12:00:00Z""#);
+    text.push_str(extra);
+    text.push('}');
+    text
+}
+
+/// `text` with spaces after it, to `len` bytes in all. JSON allows whitespace after the value.
+fn padded(text: &str, len: usize) -> String {
+    format!("{text}{}", " ".repeat(len - text.len()))
+}
+
+/// The limit `result` exceeded. Panics, showing `result`, if it is anything else, or if the
+/// message doesn't name `path` or repeats its source.
+fn limit(path: &Path, result: Result<ProjectMetadata, ReadMetadataError>) -> ReadError {
+    let error = result.unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains(&path.display().to_string()), "{message}");
+    let source = std::error::Error::source(&error).expect("a limit error has a source");
+    assert!(!message.contains(&source.to_string()), "{message}");
+    match error {
+        ReadMetadataError::Limit {
+            path: named,
+            source,
+        } => {
+            assert_eq!(named, path);
+            source
+        }
+        other => panic!("not a limit error: {other:?}"),
+    }
+}
+
+/// The `json` group of the safety vectors, read as a metadata with `testLimits`. Most of the
+/// texts are not a metadata at all, so a case that expects "ok" only has to pass the limits.
+#[test]
+fn meets_the_safety_json_vectors_as_metadata() {
+    let text = fs::read_to_string(fixture("safety/cases.json")).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for case in cases["json"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let (_, result) = read_temp_metadata_with(case["text"].as_str().unwrap(), test_limits());
+        let outcome = match result {
+            Err(ReadMetadataError::Limit { source, .. }) => source.code(),
+            _ => "ok",
+        };
+        assert_eq!(outcome, case["expected"].as_str().unwrap(), "{name}");
+    }
+}
+
+#[test]
+fn a_metadata_of_exactly_max_json_bytes_is_read() {
+    let text = padded(&valid_with(""), test_limits().max_bytes);
+    let (_, result) = read_temp_metadata_with(&text, test_limits());
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn a_metadata_over_max_json_bytes_is_a_limit_error_naming_path() {
+    let text = padded(&valid_with(""), test_limits().max_bytes + 1);
+    let (path, result) = read_temp_metadata_with(&text, test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonBytes);
+}
+
+/// The object is one level, and each array one more.
+#[test]
+fn a_metadata_nested_deeper_than_max_json_depth_is_a_limit_error() {
+    let (_, result) = read_temp_metadata_with(&valid_with(r#", "x": [[[]]]"#), test_limits());
+    assert!(result.is_ok(), "four levels: {result:?}");
+
+    let (path, result) = read_temp_metadata_with(&valid_with(r#", "x": [[[[]]]]"#), test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonDepth);
+}
+
+/// A text both too long and too deep is reported as too long, because size is checked first.
+#[test]
+fn size_is_checked_before_depth() {
+    let text = padded(
+        &valid_with(r#", "x": [[[[]]]]"#),
+        test_limits().max_bytes + 1,
+    );
+    let (path, result) = read_temp_metadata_with(&text, test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonBytes);
+}
+
+/// Depth is checked before the text is parsed, so text that is too deep is a limit error even
+/// when it isn't JSON.
+#[test]
+fn depth_is_checked_before_parsing() {
+    let (path, result) = read_temp_metadata_with("[[[[[", test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonDepth);
+}
+
+/// Brackets inside a string don't count, including after an escaped quote. An escaped backslash
+/// before a quote doesn't escape the quote, so the nesting after it does count.
+#[test]
+fn the_depth_scan_skips_strings_and_their_escapes() {
+    let text = valid_with(r#", "x": "\"[[[[[{{{{{""#);
+    let (_, result) = read_temp_metadata_with(&text, test_limits());
+    assert!(result.is_ok(), "escaped quote: {result:?}");
+
+    let text = valid_with(r#", "x": "\\", "y": [[[[]]]]"#);
+    let (path, result) = read_temp_metadata_with(&text, test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonDepth);
 }

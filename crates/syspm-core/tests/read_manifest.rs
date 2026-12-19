@@ -1,18 +1,27 @@
 mod common;
 
-use common::fixture;
+use common::{fixture, json_limits};
 use serde_json::json;
+use std::fs;
 use std::path::{Path, PathBuf};
-use syspm_core::{ProjectManifest, ReadManifestError, read_manifest};
+use syspm_core::{JsonLimits, ProjectManifest, ReadError, ReadManifestError, read_manifest};
 
 /// Writes `contents` to `.project.json` in a fresh temporary directory and reads it back. The
 /// directory goes away when this returns.
 fn read_temp_manifest(contents: &str) -> (PathBuf, Result<ProjectManifest, ReadManifestError>) {
+    read_temp_manifest_with(contents, JsonLimits::default())
+}
+
+/// Like [`read_temp_manifest`], but reads with `limits`.
+fn read_temp_manifest_with(
+    contents: &str,
+    limits: JsonLimits,
+) -> (PathBuf, Result<ProjectManifest, ReadManifestError>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(".project.json");
     std::fs::write(&path, contents).unwrap();
 
-    let result = read_manifest(&path);
+    let result = read_manifest(&path, limits);
     (path, result)
 }
 
@@ -30,7 +39,11 @@ fn assert_parse_error_naming(path: &Path, result: Result<ProjectManifest, ReadMa
 
 #[test]
 fn reads_fixture_manifest() {
-    let manifest = read_manifest(&fixture("common-interfaces/.project.json")).unwrap();
+    let manifest = read_manifest(
+        &fixture("common-interfaces/.project.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(manifest.name, "common-interfaces");
     assert_eq!(manifest.version, "0.1.0");
     assert!(manifest.usage.is_empty());
@@ -38,7 +51,11 @@ fn reads_fixture_manifest() {
 
 #[test]
 fn reads_every_table_12_property() {
-    let manifest = read_manifest(&fixture("all-properties/.project.json")).unwrap();
+    let manifest = read_manifest(
+        &fixture("all-properties/.project.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(manifest.name, "all-properties");
     assert_eq!(
         manifest.description.as_deref(),
@@ -71,7 +88,8 @@ fn reads_every_table_12_property() {
 
 #[test]
 fn reads_usages_with_and_without_constraints() {
-    let manifest = read_manifest(&fixture("controller/.project.json")).unwrap();
+    let manifest =
+        read_manifest(&fixture("controller/.project.json"), JsonLimits::default()).unwrap();
     let usages: Vec<_> = manifest
         .usage
         .iter()
@@ -157,7 +175,11 @@ fn unknown_property_values_keep_every_json_kind() {
 /// (docs/specs/package-identity.md section 2).
 #[test]
 fn reads_manifest_written_by_another_tool() {
-    let manifest = read_manifest(&fixture("toolkit-archive/.project.json")).unwrap();
+    let manifest = read_manifest(
+        &fixture("toolkit-archive/.project.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(manifest.name, "units");
     assert_eq!(manifest.version, "1.0.0");
     assert!(manifest.usage.is_empty());
@@ -166,7 +188,11 @@ fn reads_manifest_written_by_another_tool() {
 
 #[test]
 fn reads_fixture_additional_properties() {
-    let manifest = read_manifest(&fixture("additional-properties/.project.json")).unwrap();
+    let manifest = read_manifest(
+        &fixture("additional-properties/.project.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert_eq!(
         manifest.additional_properties["x-example-tool"],
         json!({"profile": "fixture", "flags": [1, 2]})
@@ -179,7 +205,11 @@ fn reads_fixture_additional_properties() {
 
 #[test]
 fn defined_properties_are_not_additional() {
-    let manifest = read_manifest(&fixture("all-properties/.project.json")).unwrap();
+    let manifest = read_manifest(
+        &fixture("all-properties/.project.json"),
+        JsonLimits::default(),
+    )
+    .unwrap();
     assert!(manifest.additional_properties.is_empty());
     assert!(manifest.usage[0].additional_properties.is_empty());
 }
@@ -219,7 +249,7 @@ fn missing_manifest_is_io_error_naming_path() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(".project.json");
 
-    let error = read_manifest(&path).unwrap_err();
+    let error = read_manifest(&path, JsonLimits::default()).unwrap_err();
     assert!(matches!(error, ReadManifestError::Io { .. }));
     assert!(error.to_string().contains(&path.display().to_string()));
 }
@@ -227,7 +257,8 @@ fn missing_manifest_is_io_error_naming_path() {
 #[test]
 fn error_message_does_not_repeat_its_source() {
     let dir = tempfile::tempdir().unwrap();
-    let error = read_manifest(&dir.path().join(".project.json")).unwrap_err();
+    let error =
+        read_manifest(&dir.path().join(".project.json"), JsonLimits::default()).unwrap_err();
     let source = std::error::Error::source(&error).expect("I/O error has a source");
     assert!(!error.to_string().contains(&source.to_string()));
 }
@@ -305,7 +336,8 @@ fn manifest_symlink_is_io_error_even_to_a_valid_file() {
     )
     .unwrap();
 
-    let error = read_manifest(&dir.path().join(".project.json")).unwrap_err();
+    let error =
+        read_manifest(&dir.path().join(".project.json"), JsonLimits::default()).unwrap_err();
     assert!(matches!(error, ReadManifestError::Io { .. }));
     assert!(error.to_string().contains("cannot read project manifest"));
 }
@@ -314,9 +346,124 @@ fn manifest_symlink_is_io_error_even_to_a_valid_file() {
 fn directory_is_io_error() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(".project.json");
-    std::fs::create_dir(&path).unwrap();
+    fs::create_dir(&path).unwrap();
 
-    let error = read_manifest(&path).unwrap_err();
+    let error = read_manifest(&path, JsonLimits::default()).unwrap_err();
     assert!(matches!(error, ReadManifestError::Io { .. }));
     assert!(error.to_string().contains(&path.display().to_string()));
+}
+
+// ---- JSON limits (docs/specs/safety.md section 6)
+
+/// The small limits of the safety vectors: 256 bytes and 4 levels.
+fn test_limits() -> JsonLimits {
+    let text = fs::read_to_string(fixture("safety/cases.json")).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(&text).unwrap();
+    json_limits(&cases["testLimits"])
+}
+
+/// A valid manifest with the extra properties `extra`, for example `, "x": []`, as text.
+fn valid_with(extra: &str) -> String {
+    let mut text = String::from(r#"{"name": "p", "version": "1.0.0""#);
+    text.push_str(extra);
+    text.push('}');
+    text
+}
+
+/// `text` with spaces after it, to `len` bytes in all. JSON allows whitespace after the value.
+fn padded(text: &str, len: usize) -> String {
+    format!("{text}{}", " ".repeat(len - text.len()))
+}
+
+/// The limit `result` exceeded. Panics, showing `result`, if it is anything else, or if the
+/// message doesn't name `path` or repeats its source.
+fn limit(path: &Path, result: Result<ProjectManifest, ReadManifestError>) -> ReadError {
+    let error = result.unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains(&path.display().to_string()), "{message}");
+    let source = std::error::Error::source(&error).expect("a limit error has a source");
+    assert!(!message.contains(&source.to_string()), "{message}");
+    match error {
+        ReadManifestError::Limit {
+            path: named,
+            source,
+        } => {
+            assert_eq!(named, path);
+            source
+        }
+        other => panic!("not a limit error: {other:?}"),
+    }
+}
+
+/// The `json` group of the safety vectors, read as a manifest with `testLimits`. Most of the
+/// texts are not a manifest at all, so a case that expects "ok" only has to pass the limits.
+#[test]
+fn meets_the_safety_json_vectors_as_manifest() {
+    let text = fs::read_to_string(fixture("safety/cases.json")).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for case in cases["json"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let (_, result) = read_temp_manifest_with(case["text"].as_str().unwrap(), test_limits());
+        let outcome = match result {
+            Err(ReadManifestError::Limit { source, .. }) => source.code(),
+            _ => "ok",
+        };
+        assert_eq!(outcome, case["expected"].as_str().unwrap(), "{name}");
+    }
+}
+
+#[test]
+fn a_manifest_of_exactly_max_json_bytes_is_read() {
+    let text = padded(&valid_with(""), test_limits().max_bytes);
+    let (_, result) = read_temp_manifest_with(&text, test_limits());
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn a_manifest_over_max_json_bytes_is_a_limit_error_naming_path() {
+    let text = padded(&valid_with(""), test_limits().max_bytes + 1);
+    let (path, result) = read_temp_manifest_with(&text, test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonBytes);
+}
+
+/// The object is one level, and each array one more.
+#[test]
+fn a_manifest_nested_deeper_than_max_json_depth_is_a_limit_error() {
+    let (_, result) = read_temp_manifest_with(&valid_with(r#", "x": [[[]]]"#), test_limits());
+    assert!(result.is_ok(), "four levels: {result:?}");
+
+    let (path, result) = read_temp_manifest_with(&valid_with(r#", "x": [[[[]]]]"#), test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonDepth);
+}
+
+/// A text both too long and too deep is reported as too long, because size is checked first.
+#[test]
+fn size_is_checked_before_depth() {
+    let text = padded(
+        &valid_with(r#", "x": [[[[]]]]"#),
+        test_limits().max_bytes + 1,
+    );
+    let (path, result) = read_temp_manifest_with(&text, test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonBytes);
+}
+
+/// Depth is checked before the text is parsed, so text that is too deep is a limit error even
+/// when it isn't JSON.
+#[test]
+fn depth_is_checked_before_parsing() {
+    let (path, result) = read_temp_manifest_with("[[[[[", test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonDepth);
+}
+
+/// Brackets inside a string don't count, including after an escaped quote. An escaped backslash
+/// before a quote doesn't escape the quote, so the nesting after it does count.
+#[test]
+fn the_depth_scan_skips_strings_and_their_escapes() {
+    let text = valid_with(r#", "x": "\"[[[[[{{{{{""#);
+    let (_, result) = read_temp_manifest_with(&text, test_limits());
+    assert!(result.is_ok(), "escaped quote: {result:?}");
+
+    let text = valid_with(r#", "x": "\\", "y": [[[[]]]]"#);
+    let (path, result) = read_temp_manifest_with(&text, test_limits());
+    assert_eq!(limit(&path, result), ReadError::MaxJsonDepth);
 }

@@ -9,7 +9,7 @@ use crate::validate::{
     listing_diagnostics, missing_metadata_diagnostic, validate_metadata_with_scan,
 };
 use crate::{
-    Diagnostic, ModelFileScan, ProjectManifest, ProjectMetadata, ReadManifestError,
+    Diagnostic, JsonLimits, ModelFileScan, ProjectManifest, ProjectMetadata, ReadManifestError,
     ReadMetadataError, Severity, read_manifest, read_metadata, scan_model_files, validate_manifest,
 };
 use std::io::ErrorKind;
@@ -28,7 +28,7 @@ pub enum MetadataStatus {
 
 impl MetadataStatus {
     fn read(path: &Path) -> Self {
-        match read_metadata(path) {
+        match read_metadata(path, JsonLimits::default()) {
             Ok(metadata) => MetadataStatus::Parsed(metadata),
             Err(ReadMetadataError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
                 MetadataStatus::Missing
@@ -68,7 +68,7 @@ impl ProjectReport {
 /// Returns an error only if the manifest can't be read. See [`ProjectReport::has_errors`] for
 /// everything else.
 pub fn inspect_project(root: &Path) -> Result<ProjectReport, ReadManifestError> {
-    let manifest = read_manifest(&root.join(PROJECT_MANIFEST))?;
+    let manifest = read_manifest(&root.join(PROJECT_MANIFEST), JsonLimits::default())?;
     let metadata = MetadataStatus::read(&root.join(PROJECT_METADATA));
     let scan = scan_model_files(root);
 
