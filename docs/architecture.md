@@ -152,11 +152,25 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   enters it. A successful resolution lists each IRI whose package differs
   between closures, with the root binding or root selection behind each root's
   package.
-- Uses **Unicode 18.0.0** for NFC and for unassigned code points, as
+- `read_included_tree` reads a package's included tree from a directory
+  ([specs/included-tree.md](specs/included-tree.md)). It walks the tree
+  without following links, applies selection policy `default-v1`, refuses
+  symbolic links and special entries among the selected entries, checks the
+  paths `.meta.json` records against what selection excluded, checks member
+  paths, and only then hashes each member, streaming its bytes. The result is
+  the members in canonical order, the excluded entries (each where the walk
+  stopped, with its rule), the portability warnings and the `included-tree-v1`
+  digest. A tree with any error has no members, and every error is reported.
+  The steps are also public: `check_member_paths` for section 3, and
+  `tree_manifest` and `tree_digest` for section 5. Git trees and ZIP archives
+  are not read yet. Nothing stores a tree or writes a digest into a lock yet.
+- Uses **Unicode 18.0.0** for NFC, case folding and unassigned code points, as
   [specs/included-tree.md](specs/included-tree.md) section 3 requires an
   implementation to document. The data comes from `unicode-normalization`
-  0.1.26 and `unicode-properties` 0.1.5. A test checks that both report this
-  version, so updating either crate means updating this line.
+  0.1.26, `unicode-properties` 0.1.5 and `unicase` 2.10.0. A test checks that
+  the first two report this version. `unicase` has no version constant, so a
+  test checks a fold that is new in 18.0 instead. Updating any of the three
+  crates means updating this line.
 
 New abstractions are added to `syspm-core` when a concrete command needs them,
 not in anticipation.

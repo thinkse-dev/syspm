@@ -8,12 +8,15 @@
 //! resolves a workspace's path bindings into one closure per root, and reports the IRIs whose
 //! packages differ between closures. It holds every JSON file it reads to the limits in
 //! docs/specs/safety.md section 6, and resolution never follows a path through a symbolic link.
+//! For a package directory, it finds the files in its included tree, checks their paths and
+//! entries, and computes the tree's content digest.
 //!
 //! It doesn't write or read the lock yet, and it can't fetch Git or archive origins or read KPAR
 //! archives.
 
 mod constraint;
 mod discover;
+mod included_tree;
 mod init;
 mod interchange;
 mod report;
@@ -25,6 +28,10 @@ mod validate;
 pub use constraint::is_exact_constraint;
 pub use discover::{
     DiscoverError, ModelFileScan, find_project_root, list_model_files, scan_model_files,
+};
+pub use included_tree::{
+    Excluded, IncludedTree, IncludedTreeError, Member, MemberPath, MemberPaths, PathWarning,
+    TreeError, check_member_paths, read_included_tree, tree_digest, tree_manifest,
 };
 pub use init::{InitError, init_project};
 pub use interchange::{

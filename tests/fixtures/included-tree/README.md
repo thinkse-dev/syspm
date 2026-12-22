@@ -12,7 +12,7 @@ general-purpose tools (`find`, `sort`, `shasum`; the specification's appendix A)
 | Directory    | Specification section                | Cases |
 | ------------ | ------------------------------------ | ----- |
 | `selection/` | 2, selection policy `default-v1`     | 3, plus one case that reads `tests/fixtures/discovery` in place |
-| `paths/`     | 3, member paths                      | 10    |
+| `paths/`     | 3, member paths                      | 12    |
 | `entries/`   | 4, entry types, modes, bytes and ZIP archives | 21    |
 | `digest/`    | 5, content digest `included-tree-v1` | 8     |
 
