@@ -323,6 +323,20 @@ pub fn check_path(path: &str) -> Result<(), ValueError> {
     if matches!(path.as_bytes(), [b'/', ..] | [b'A'..=b'Z' | b'a'..=b'z', b':', ..]) {
         return Err(ValueError::AbsolutePath);
     }
+    check_path_syntax(path)?;
+    if !unicode_normalization::is_nfc(path) {
+        return Err(ValueError::NotNfc);
+    }
+    Ok(())
+}
+
+/// Checks rules P2 to P5 of docs/specs/included-tree.md section 3, in that order. A segment can't
+/// be empty, `.` or `..`, and the path can't contain a backslash, a control character or an
+/// unassigned code point.
+///
+/// Shared paths and the member paths of an included tree both use these rules, and get the same
+/// codes from them.
+pub(crate) fn check_path_syntax(path: &str) -> Result<(), ValueError> {
     if path
         .split('/')
         .any(|segment| matches!(segment, "" | "." | ".."))
@@ -341,9 +355,6 @@ pub fn check_path(path: &str) -> Result<(), ValueError> {
         .any(|c| c.general_category() == GeneralCategory::Unassigned)
     {
         return Err(ValueError::UnassignedCodePoint);
-    }
-    if !unicode_normalization::is_nfc(path) {
-        return Err(ValueError::NotNfc);
     }
     Ok(())
 }

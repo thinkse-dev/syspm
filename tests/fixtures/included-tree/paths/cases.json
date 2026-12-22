@@ -107,6 +107,45 @@
       "expected_warnings": []
     },
     {
+      "name": "case-collision-after-nfc",
+      "description": "A collision that only the final NFC of the key finds. U+0390 (iota with dialytika and tonos) folds to U+03B9 U+0308 U+0301, and U+03AA U+0301 (capital iota with dialytika, then an acute accent) folds to U+03CA U+0301. The folds differ, but both have the NFC form U+0390, so the keys are equal. Both paths are already NFC, so there is no normalization collision.",
+      "paths": [
+        "ΐ.sysml",
+        "Ϊ́.sysml"
+      ],
+      "expected_order": null,
+      "expected_errors": [
+        {
+          "rule": "case-collision",
+          "paths": [
+            "ΐ.sysml",
+            "Ϊ́.sysml"
+          ]
+        }
+      ],
+      "expected_warnings": []
+    },
+    {
+      "name": "case-collision-beside-compatibility-slash",
+      "description": "NFKC turns U+FF0F (fullwidth solidus) into '/', so the segment key of 'x／y.sysml' contains a '/'. Keys are compared segment by segment, never as one joined string, so that segment doesn't group with the two-segment path 'x/y.sysml'. The root names 'x／y.sysml' and 'X／y.sysml' still collide, and 'x/y.sysml' doesn't hide that collision.",
+      "paths": [
+        "x／y.sysml",
+        "X／y.sysml",
+        "x/y.sysml"
+      ],
+      "expected_order": null,
+      "expected_errors": [
+        {
+          "rule": "case-collision",
+          "paths": [
+            "X／y.sysml",
+            "x／y.sysml"
+          ]
+        }
+      ],
+      "expected_warnings": []
+    },
+    {
       "name": "ordering",
       "description": "Bytewise order of the full UTF-8 path: uppercase before lowercase; 'a-b' (0x2D) before 'a/x' (0x2F), unlike sorting by segment; 'é' (0xC3...) after 'z', unlike most locales.",
       "paths": [

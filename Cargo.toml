@@ -24,7 +24,10 @@ sha2 = "0.11"
 tempfile = "3.27"
 thiserror = "2.0"
 time = { version = "0.3", features = ["parsing"] }
-# Both crates must report the same Unicode version, which docs/architecture.md documents.
+# Full case folding for case collisions (docs/specs/included-tree.md section 3). 2.10 is the first
+# version with Unicode 18.0, and a test checks a fold that is new in 18.0.
+unicase = "2.10"
+# These crates and unicase must use the same Unicode version, which docs/architecture.md documents.
 unicode-normalization = "0.1.26"
 unicode-properties = { version = "0.1.5", default-features = false, features = [
   "general-category",
