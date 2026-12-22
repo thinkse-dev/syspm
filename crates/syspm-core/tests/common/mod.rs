@@ -3,9 +3,12 @@
 // Each test file is its own crate and only uses some of these.
 #![allow(dead_code)]
 
+use serde_json::Value;
+use std::fmt::Debug;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use syspm_core::JsonLimits;
+use syspm_core::{InvalidDocument, JsonLimits, ReadFormatFileError};
 
 /// The path of a fixture in the repository's `tests/fixtures` directory.
 pub fn fixture(name: &str) -> PathBuf {
@@ -215,4 +218,108 @@ pub fn write_workspace(state: &serde_json::Value, dir: &Path) {
         "rootProviderSets": or_empty("root_provider_sets"),
     });
     fs::write(dir.join(".project-sources.json"), pretty(&sources)).unwrap();
+}
+
+// ---- format vectors
+//
+// The sources and lock vectors share one case format: a valid document with patch operations, and
+// every expected error as a code and a pointer.
+
+/// The value a patch path's step leads to: an object member by name, or an array item by index.
+fn step<'a>(value: &'a mut Value, step: &Value) -> &'a mut Value {
+    match step {
+        Value::String(key) => &mut value[key.as_str()],
+        Value::Number(index) => &mut value[usize::try_from(index.as_u64().unwrap()).unwrap()],
+        other => panic!("a patch step is a name or an index, not {other}"),
+    }
+}
+
+/// `document` with the patch operations of a format vector applied: `set`, `remove`, `rename`
+/// and `append`, each at a `path` of names and indexes.
+pub fn apply_patch(mut document: Value, operations: &[Value]) -> Value {
+    for operation in operations {
+        let path = operation["path"].as_array().unwrap();
+        let (last, parents) = path.split_last().unwrap();
+        let target = parents.iter().fold(&mut document, step);
+        match operation["op"].as_str().unwrap() {
+            "set" => *step(target, last) = operation["value"].clone(),
+            "append" => step(target, last)
+                .as_array_mut()
+                .unwrap()
+                .push(operation["value"].clone()),
+            "remove" => match (target, last) {
+                (Value::Object(object), Value::String(key)) => {
+                    object.remove(key).unwrap();
+                }
+                (Value::Array(array), Value::Number(index)) => {
+                    array.remove(usize::try_from(index.as_u64().unwrap()).unwrap());
+                }
+                (_, last) => panic!("cannot remove {last}"),
+            },
+            "rename" => {
+                let object = target.as_object_mut().unwrap();
+                let value = object.remove(last.as_str().unwrap()).unwrap();
+                object.insert(operation["to"].as_str().unwrap().to_owned(), value);
+            }
+            other => panic!("unknown patch operation {other:?}"),
+        }
+    }
+    document
+}
+
+/// The errors of an invalid document, as `(code, pointer)` pairs in its order.
+pub fn errors<T: Debug>(result: Result<T, InvalidDocument>) -> Vec<(String, String)> {
+    match result {
+        Ok(file) => panic!("the document is valid: {file:?}"),
+        Err(invalid) => invalid
+            .errors()
+            .iter()
+            .map(|error| (error.code.code().to_owned(), error.pointer.clone()))
+            .collect(),
+    }
+}
+
+/// `(code, pointer)` pairs, sorted as an [`InvalidDocument`] sorts them: by the pointer's UTF-8
+/// bytes, then by the code.
+pub fn sorted(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(code, pointer)| ((*code).to_owned(), (*pointer).to_owned()))
+        .collect();
+    pairs.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
+    pairs
+}
+
+/// The I/O error of reading `path`, which must be what `result` failed with.
+pub fn io_error<T: Debug>(result: Result<T, ReadFormatFileError>, path: &Path) -> io::Error {
+    match result {
+        Err(ReadFormatFileError::Io {
+            path: found,
+            source,
+        }) => {
+            assert_eq!(found, path);
+            source
+        }
+        other => panic!(
+            "expected an I/O error for {}, found {other:?}",
+            path.display()
+        ),
+    }
+}
+
+/// The errors in `path`, which `result` must have found invalid, as `(code, pointer)` pairs.
+pub fn file_errors<T: Debug>(
+    result: Result<T, ReadFormatFileError>,
+    path: &Path,
+) -> Vec<(String, String)> {
+    match result {
+        Err(ReadFormatFileError::Invalid {
+            path: found,
+            source,
+        }) => {
+            assert_eq!(found, path);
+            errors::<T>(Err(source))
+        }
+        other => panic!("expected {} to be invalid, found {other:?}", path.display()),
+    }
 }

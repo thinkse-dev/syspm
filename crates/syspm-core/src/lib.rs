@@ -9,16 +9,18 @@
 //! packages differ between closures. It holds every JSON file it reads to the limits in
 //! docs/specs/safety.md section 6, and resolution never follows a path through a symbolic link.
 //! For a package directory, it finds the files in its included tree, checks their paths and
-//! entries, and computes the tree's content digest.
+//! entries, and computes the tree's content digest. It reads and checks a lock,
+//! `.project-lock.json`, and writes a lock's fixed text.
 //!
-//! It doesn't write or read the lock yet, and it can't fetch Git or archive origins or read KPAR
-//! archives.
+//! It doesn't build a lock from a resolution or write one to disk yet, and it can't fetch Git or
+//! archive origins or read KPAR archives.
 
 mod constraint;
 mod discover;
 mod included_tree;
 mod init;
 mod interchange;
+mod lock;
 mod report;
 mod resolve;
 mod shared_formats;
@@ -39,6 +41,7 @@ pub use interchange::{
     ReadManifestError, ReadMetadataError, read_manifest, read_metadata,
 };
 
+pub use lock::{Lock, LockedClosure, LockedPackage, read_lock, read_lock_file, write_lock};
 pub use report::{MetadataStatus, ProjectReport, inspect_project};
 pub use resolve::{
     Choice, Closure, Cycle, Difference, Package, Resolution, ResolveError, ResolveLimits, Tree,
@@ -46,7 +49,7 @@ pub use resolve::{
 };
 pub use shared_formats::{
     JsonLimits, JsonObject, JsonValue, ReadError, ValueError, check_commit, check_path,
-    check_sha256, check_url, parse_json, read_document,
+    check_sha256, check_url, parse_json, read_document, write_json,
 };
 pub use sources::{
     Archive, ArchiveLocation, Binding, BindingOrigin, ContentDigest, FormatCode, FormatError,

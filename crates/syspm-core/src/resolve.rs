@@ -1196,7 +1196,8 @@ fn requirements_of(
         for usage in usages.iter().filter(|u| u.resource == iri) {
             // `applied` is the caller's, and `check` holds it, so this uses a set of its own.
             let result = result(
-                usage,
+                &usage.resource,
+                usage.version_constraint.as_deref(),
                 owners,
                 bound,
                 &sources.overrides,
@@ -1294,7 +1295,14 @@ fn usages(
                 .get(&usage.resource)
                 .map(String::as_str)
                 .unwrap_or_default();
-            let Some(result) = result(usage, owners, bound, &sources.overrides, applied) else {
+            let Some(result) = result(
+                &usage.resource,
+                usage.version_constraint.as_deref(),
+                owners,
+                bound,
+                &sources.overrides,
+                applied,
+            ) else {
                 return Err(Mismatch {
                     iri: usage.resource.clone(),
                     constraint: usage.version_constraint.clone().unwrap_or_default(),
@@ -1310,17 +1318,18 @@ fn usages(
         .collect()
 }
 
-/// The result of `usage`, where `bound` is the version bound to its resource and `owners`
-/// own its usage list. Returns `None` for a version mismatch. Adds the index of each override
-/// that applies to `applied`.
-fn result(
-    usage: &DeclaredUsage,
+/// The result of a usage of `resource` with `version_constraint`, where `bound` is the version
+/// bound to `resource` and `owners` own the usage list. Returns `None` for a version mismatch.
+/// Adds the index of each override that applies to `applied`.
+pub(crate) fn result(
+    resource: &str,
+    version_constraint: Option<&str>,
     owners: &[UsedBy],
     bound: &str,
     overrides: &[Override],
     applied: &mut BTreeSet<usize>,
 ) -> Option<UsageResult> {
-    match usage.version_constraint.as_deref() {
+    match version_constraint {
         None => Some(UsageResult::Unconstrained),
         Some(c) if !is_exact_constraint(c) => Some(UsageResult::Unsupported),
         Some(c) if c == bound => Some(UsageResult::Satisfied),
@@ -1330,7 +1339,7 @@ fn result(
                 .enumerate()
                 .filter_map(|(i, o)| {
                     (owners.contains(&o.used_by)
-                        && o.iri == usage.resource
+                        && o.iri == resource
                         && o.constraint == c
                         && o.accept == bound)
                         .then_some(i)
@@ -1500,7 +1509,7 @@ fn way_around<'a>(
 /// This is Tarjan's algorithm, using an explicit stack instead of recursion so that a chain as
 /// long as `maxPackages` (safety.md section 6) can't overflow the call stack. The search starts
 /// from each package in key order, though any order gives the same components.
-fn cycle_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<Vec<&'a str>> {
+pub(crate) fn cycle_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<Vec<&'a str>> {
     // 1. Give every package a number, including packages that only appear as a usage.
     let mut all_nodes = BTreeSet::new();
     for (&node, deps) in graph {
