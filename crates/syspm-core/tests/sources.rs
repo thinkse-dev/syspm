@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::fixture;
+use common::{apply_patch, errors, file_errors, fixture, io_error, sorted};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -15,9 +15,8 @@ use std::path::Path;
 use syspm_core::{
     Archive, ArchiveLocation, Binding, BindingOrigin, ContentDigest, FormatCode, GitCommit, GitRef,
     GitRequest, InvalidDocument, JsonLimits, Override, PathKind, Provided, ProviderSet,
-    ProviderSetSelection, ReadError, ReadFormatFileError, ResolvedOrigin, RootBinding,
-    RootSelection, SourcesFile, UsedBy, ValueError, read_provider_set, read_provider_set_file,
-    read_sources, read_sources_file,
+    ProviderSetSelection, ReadError, ResolvedOrigin, RootBinding, RootSelection, SourcesFile,
+    UsedBy, ValueError, read_provider_set, read_provider_set_file, read_sources, read_sources_file,
 };
 
 /// Every reading code (docs/specs/shared-formats.md section 8).
@@ -131,48 +130,6 @@ fn valid_document(group: &str, name: &str) -> Value {
     serde_json::from_str(&valid_text(case["file"].as_str().unwrap())).unwrap()
 }
 
-/// The value a patch path's step leads to: an object member by name, or an array item by index.
-fn step<'a>(value: &'a mut Value, step: &Value) -> &'a mut Value {
-    match step {
-        Value::String(key) => &mut value[key.as_str()],
-        Value::Number(index) => &mut value[usize::try_from(index.as_u64().unwrap()).unwrap()],
-        other => panic!("a patch step is a name or an index, not {other}"),
-    }
-}
-
-/// `document` with the patch operations of a vector applied: `set`, `remove`, `rename` and
-/// `append`, each at a `path` of names and indexes.
-fn patched(mut document: Value, operations: &[Value]) -> Value {
-    for operation in operations {
-        let path = operation["path"].as_array().unwrap();
-        let (last, parents) = path.split_last().unwrap();
-        let target = parents.iter().fold(&mut document, step);
-        match operation["op"].as_str().unwrap() {
-            "set" => *step(target, last) = operation["value"].clone(),
-            "append" => step(target, last)
-                .as_array_mut()
-                .unwrap()
-                .push(operation["value"].clone()),
-            "remove" => match (target, last) {
-                (Value::Object(object), Value::String(key)) => {
-                    object.remove(key).unwrap();
-                }
-                (Value::Array(array), Value::Number(index)) => {
-                    array.remove(usize::try_from(index.as_u64().unwrap()).unwrap());
-                }
-                (_, last) => panic!("cannot remove {last}"),
-            },
-            "rename" => {
-                let object = target.as_object_mut().unwrap();
-                let value = object.remove(last.as_str().unwrap()).unwrap();
-                object.insert(operation["to"].as_str().unwrap().to_owned(), value);
-            }
-            other => panic!("unknown patch operation {other:?}"),
-        }
-    }
-    document
-}
-
 /// The bytes of an invalid vector in `group`. That is either its `text`, or its base document (a
 /// valid vector from the same group) patched and written out.
 ///
@@ -185,7 +142,7 @@ fn invalid_bytes(group: &str, case: &Value) -> Vec<u8> {
     }
     let base = valid_document(group, case["base"].as_str().unwrap());
     let operations = case["patch"].as_array().map_or(&[][..], Vec::as_slice);
-    let mut text = serde_json::to_string_pretty(&patched(base, operations)).unwrap();
+    let mut text = serde_json::to_string_pretty(&apply_patch(base, operations)).unwrap();
     text.push('\n');
     text.into_bytes()
 }
@@ -208,29 +165,6 @@ fn read_set(bytes: &[u8]) -> Result<ProviderSet, InvalidDocument> {
 /// Writes out `document` and reads it as a provider-set description.
 fn read_set_document(document: &Value) -> Result<ProviderSet, InvalidDocument> {
     read_set(serde_json::to_string_pretty(document).unwrap().as_bytes())
-}
-
-/// The errors of an invalid document, as `(code, pointer)` pairs in its order.
-fn errors<T: Debug>(result: Result<T, InvalidDocument>) -> Vec<(String, String)> {
-    match result {
-        Ok(file) => panic!("the document is valid: {file:?}"),
-        Err(invalid) => invalid
-            .errors()
-            .iter()
-            .map(|error| (error.code.code().to_owned(), error.pointer.clone()))
-            .collect(),
-    }
-}
-
-/// `(code, pointer)` pairs, sorted as an [`InvalidDocument`] sorts them: by the pointer's UTF-8
-/// bytes, then by the code.
-fn sorted(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    let mut pairs: Vec<(String, String)> = pairs
-        .iter()
-        .map(|(code, pointer)| ((*code).to_owned(), (*pointer).to_owned()))
-        .collect();
-    pairs.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
-    pairs
 }
 
 /// Asserts that `read` reads every valid vector in `group`.
@@ -902,40 +836,6 @@ fn a_sources_file_is_not_a_provider_set_and_a_provider_set_is_not_a_sources_file
 }
 
 // ---- reading from a file
-
-/// The I/O error of reading `path`, which must be what `result` failed with.
-fn io_error<T: Debug>(result: Result<T, ReadFormatFileError>, path: &Path) -> io::Error {
-    match result {
-        Err(ReadFormatFileError::Io {
-            path: found,
-            source,
-        }) => {
-            assert_eq!(found, path);
-            source
-        }
-        other => panic!(
-            "expected an I/O error for {}, found {other:?}",
-            path.display()
-        ),
-    }
-}
-
-/// The errors in `path`, which `result` must have found invalid, as `(code, pointer)` pairs.
-fn file_errors<T: Debug>(
-    result: Result<T, ReadFormatFileError>,
-    path: &Path,
-) -> Vec<(String, String)> {
-    match result {
-        Err(ReadFormatFileError::Invalid {
-            path: found,
-            source,
-        }) => {
-            assert_eq!(found, path);
-            errors::<T>(Err(source))
-        }
-        other => panic!("expected {} to be invalid, found {other:?}", path.display()),
-    }
-}
 
 /// Limits with `max_bytes` and the default depth.
 fn max_bytes(max_bytes: usize) -> JsonLimits {

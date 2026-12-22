@@ -11,6 +11,7 @@
 //! readers, which apply the same limits but not the stricter rules.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
@@ -161,6 +162,91 @@ impl JsonValue {
             _ => None,
         }
     }
+}
+
+/// Writes `value` in the fixed text of shared-formats.md section 7.
+///
+/// Object keys sort by UTF-16 code units, each level indents by 2 spaces, and the text ends with
+/// one LF. Arrays keep their order, because array order belongs to each format.
+pub fn write_json(value: &JsonValue) -> String {
+    let mut out = String::new();
+    write_value(&mut out, value, 0);
+    out.push('\n');
+    out
+}
+
+/// Appends `value` to `out`, nested `depth` levels deep. Its first line isn't indented, because
+/// the caller has already written the indentation or the key before it.
+fn write_value(out: &mut String, value: &JsonValue, depth: usize) {
+    match value {
+        JsonValue::Null => out.push_str("null"),
+        JsonValue::Bool(true) => out.push_str("true"),
+        JsonValue::Bool(false) => out.push_str("false"),
+        JsonValue::String(text) => write_string(out, text),
+        JsonValue::Array(items) if items.is_empty() => out.push_str("[]"),
+        JsonValue::Array(items) => {
+            out.push_str("[\n");
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(",\n");
+                }
+                write_indent(out, depth + 1);
+                write_value(out, item, depth + 1);
+            }
+            out.push('\n');
+            write_indent(out, depth);
+            out.push(']');
+        }
+        JsonValue::Object(members) if members.is_empty() => out.push_str("{}"),
+        JsonValue::Object(members) => {
+            // `JsonObject` iterates in UTF-8 byte order, which differs from UTF-16 code unit
+            // order for characters above U+FFFF.
+            let mut sorted: Vec<_> = members.iter().collect();
+            sorted.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+            out.push_str("{\n");
+            for (i, (key, member)) in sorted.into_iter().enumerate() {
+                if i > 0 {
+                    out.push_str(",\n");
+                }
+                write_indent(out, depth + 1);
+                write_string(out, key);
+                out.push_str(": ");
+                write_value(out, member, depth + 1);
+            }
+            out.push('\n');
+            write_indent(out, depth);
+            out.push('}');
+        }
+    }
+}
+
+/// Appends the indentation for `depth` levels to `out`.
+fn write_indent(out: &mut String, depth: usize) {
+    out.extend(std::iter::repeat_n(' ', 2 * depth));
+}
+
+/// Appends `text` to `out` as a JSON string. Only `"`, `\` and characters below U+0020 are
+/// escaped, with the short form where there is one and lowercase `\u00hh` otherwise (RFC 8785
+/// section 3.2.2.2).
+fn write_string(out: &mut String, text: &str) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            // Writing to a `String` can't fail.
+            c if c < ' ' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 /// The members of a JSON object, by name.

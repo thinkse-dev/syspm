@@ -140,7 +140,7 @@ Validation runs in the three stages of [shared-formats.md](shared-formats.md) se
 | `property-not-allowed`, `unknown-root`, `inexact-constraint` | As in [sources.md](sources.md) sections 2 and 3                                                                                                                        |
 | Value codes                                                  | [shared-formats.md](shared-formats.md) section 6; a closure's key is a path                                                                                            |
 
-**Consistency runs the record rules first and, if they pass, the graph rules, then the closure rules.** Record and graph rules apply within each closure.
+**Consistency runs the record rules first and, if they pass, the graph rules, then the closure rules.** Record and graph rules apply within each closure. The graph rules run only when every closure passes the record rules, so a record error in one closure means no graph rule is checked in any closure.
 
 Record rules:
 

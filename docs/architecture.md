@@ -122,6 +122,17 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   [specs/sources.md](specs/sources.md). It reports every error as a code and a
   JSON Pointer. It also decides whether a constraint is exact
   (`is_exact_constraint`). No command reads the sources file yet.
+- Reads a lock (`read_lock`, and `read_lock_file` for a regular file) and
+  checks it in the three stages of [specs/lock.md](specs/lock.md) section 8:
+  the reading rules, the schema, and the consistency rules. Consistency runs
+  the record rules on every closure, then the graph rules (unknown packages,
+  results, overrides, reachability and cycles), then the closure rules, which
+  compare closures that record the same tree, binding or selection. Each stage
+  runs only if the one before found nothing wrong, so the graph rules see only
+  whole records. `write_lock` gives a lock's fixed text (lock.md section 9),
+  with its arrays sorted whatever order they are held in. It uses `write_json`,
+  which writes any document in the fixed form of shared-formats.md section 7.
+  Nothing builds a lock from a resolution or writes one to disk yet.
 - Resolves every listed root of a workspace into one closure per root
   (`resolve`), following [specs/sources.md](specs/sources.md) section 6. A
   closure holds the trees and packages the root reaches, each usage's result
@@ -129,8 +140,8 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   used. Only local path bindings are walked. Git and archive origins fail with
   `unavailable-origin` until fetching exists, and provider-set entries are
   checked by version until content digests are computed. Package cycles,
-  unused overrides and unused root bindings are refused. Nothing writes the
-  lock yet.
+  unused overrides and unused root bindings are refused. No lock is built from
+  the result yet.
 - Treats a package cycle as a cycle of usages between packages. Resolution
   reads only the usages in each `.project.json`, never model files, so imports
   between model files, cyclic or not, never make one.
@@ -182,7 +193,7 @@ not in anticipation.
 | `.project.json`         | Standard, read                     | User / modeling tools | Project identity and declared dependencies (`usage`)                                                                              |
 | `.meta.json`            | Standard, read                     | Tools                 | Standard interchange metadata                                                                                                     |
 | `.project-sources.json` | **Specified, read by the library** | User                  | Shared resolution intent: which projects are roots, where each package comes from, and the selected standard-library provider set |
-| `.project-lock.json`    | **Specified, not yet read**        | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
+| `.project-lock.json`    | **Specified, read by the library** | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
 | `syspm.toml`            | **Proposed, optional**             | User                  | syspm-specific settings only (for example cache settings). Must never duplicate or override what `.project.json` declares         |
 
 How `.project.json` and `.meta.json` are found, read and validated is

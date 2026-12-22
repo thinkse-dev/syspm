@@ -19,10 +19,11 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// What is wrong at one place in a sources file or provider-set description.
+/// What is wrong at one place in a sources file, provider-set description or lock.
 ///
-/// The codes of the two formats' schemas (docs/specs/shared-formats.md section 8 and
-/// docs/specs/sources.md), plus the reading and value codes, which keep their own spelling. The
+/// The codes of the formats' schemas (docs/specs/shared-formats.md section 8,
+/// docs/specs/sources.md and docs/specs/lock.md), the lock's consistency codes, and the reading
+/// and value codes, which keep their own spelling. The
 /// code's text, from [`code`](FormatCode::code), is the one the specifications and the test
 /// vectors use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,40 @@ pub enum FormatCode {
     /// An override's `constraint` is not an exact constraint (docs/specs/package-identity.md
     /// section 4).
     InexactConstraint,
+    /// A lock's package record doesn't fit its kind and source (lock.md section 8). A live package
+    /// comes from a binding and has a path origin and nothing else. A captured package from a
+    /// binding has a version, a digest and usages, and one from a provider set has no usages.
+    InconsistentPackage,
+    /// A lock's closure has no tree for its root, or a live package none for its path.
+    MissingTree,
+    /// A lock's package from a binding has no binding for its IRI.
+    MissingBinding,
+    /// A lock's package from a binding isn't what its binding resolves to.
+    BindingMismatch,
+    /// A lock's provider-set package also has a binding for its IRI.
+    AmbiguousIri,
+    /// A lock's provider-set package is in a closure with no selection.
+    MissingProviderSet,
+    /// A lock's binding names no package recorded in its closure.
+    UnusedBinding,
+    /// A lock's tree is neither its closure's root nor a live package's directory.
+    UnusedTree,
+    /// A lock's tree has a version though it isn't a live package's directory, or the reverse.
+    /// Across closures, a shared tree records other usages or another version.
+    InconsistentTree,
+    /// A lock's usage names no package recorded in its closure.
+    UnknownPackage,
+    /// A lock's usage records a result other than the one lock.md section 5 gives.
+    InconsistentResult,
+    /// A lock's package isn't reachable from its closure's root.
+    UnreachablePackage,
+    /// A lock's package is on a cycle of usages.
+    PackageCycle,
+    /// A lock's override applies to no usage in its closure.
+    UnusedOverride,
+    /// Two closures of a lock record the same binding or selection for an IRI, but not the same
+    /// package.
+    InconsistentClosures,
     /// The document could not be read; always at the pointer `""`.
     Read(ReadError),
     /// A path, URL, commit or digest breaks the value rules of docs/specs/shared-formats.md
@@ -59,17 +94,32 @@ impl FormatCode {
     /// The code as the specifications spell it, for example `missing-property`.
     pub fn code(self) -> &'static str {
         match self {
-            FormatCode::UnknownProperty => "unknown-property",
-            FormatCode::MissingProperty => "missing-property",
-            FormatCode::InvalidType => "invalid-type",
-            FormatCode::InvalidValue => "invalid-value",
-            FormatCode::DuplicateEntry => "duplicate-entry",
-            FormatCode::InvalidOrigin => "invalid-origin",
-            FormatCode::PropertyNotAllowed => "property-not-allowed",
-            FormatCode::UnknownRoot => "unknown-root",
-            FormatCode::InexactConstraint => "inexact-constraint",
-            FormatCode::Read(error) => error.code(),
-            FormatCode::Value(value) => value.code(),
+            Self::UnknownProperty => "unknown-property",
+            Self::MissingProperty => "missing-property",
+            Self::InvalidType => "invalid-type",
+            Self::InvalidValue => "invalid-value",
+            Self::DuplicateEntry => "duplicate-entry",
+            Self::InvalidOrigin => "invalid-origin",
+            Self::PropertyNotAllowed => "property-not-allowed",
+            Self::UnknownRoot => "unknown-root",
+            Self::InexactConstraint => "inexact-constraint",
+            Self::InconsistentPackage => "inconsistent-package",
+            Self::MissingTree => "missing-tree",
+            Self::MissingBinding => "missing-binding",
+            Self::BindingMismatch => "binding-mismatch",
+            Self::AmbiguousIri => "ambiguous-iri",
+            Self::MissingProviderSet => "missing-provider-set",
+            Self::UnusedBinding => "unused-binding",
+            Self::UnusedTree => "unused-tree",
+            Self::InconsistentTree => "inconsistent-tree",
+            Self::UnknownPackage => "unknown-package",
+            Self::InconsistentResult => "inconsistent-result",
+            Self::UnreachablePackage => "unreachable-package",
+            Self::PackageCycle => "package-cycle",
+            Self::UnusedOverride => "unused-override",
+            Self::InconsistentClosures => "inconsistent-closures",
+            Self::Read(error) => error.code(),
+            Self::Value(value) => value.code(),
         }
     }
 }
@@ -84,7 +134,7 @@ pub struct FormatError {
 }
 
 impl FormatError {
-    fn at(code: FormatCode, pointer: &Pointer) -> FormatError {
+    pub(crate) fn at(code: FormatCode, pointer: &Pointer) -> FormatError {
         FormatError {
             code,
             pointer: pointer.as_str().to_owned(),
@@ -98,7 +148,7 @@ impl FormatError {
 ///
 /// If the document can't be parsed, the result is a single error at the root. Otherwise `check`
 /// reports every error it finds, and the document is returned only if there are none.
-fn read_format<T>(
+pub(crate) fn read_format<T>(
     bytes: &[u8],
     format: &str,
     limits: JsonLimits,
@@ -118,12 +168,12 @@ fn read_format<T>(
     }
 }
 
-/// Reads the file at `path` and checks it with `read`, which is [`read_sources`] or
-/// [`read_provider_set`].
+/// Reads the file at `path` and checks it with `read`, which is [`read_sources`],
+/// [`read_provider_set`] or [`read_lock`](crate::read_lock).
 ///
 /// At most `maxJsonBytes + 1` bytes are read, so a file that is too big reaches the reader's size
 /// check, and is `resource-limit:maxJsonBytes`, without being read whole.
-fn read_format_file<T>(
+pub(crate) fn read_format_file<T>(
     path: &Path,
     limits: JsonLimits,
     read: fn(&[u8], JsonLimits) -> Result<T, InvalidDocument>,
@@ -138,7 +188,7 @@ fn read_format_file<T>(
     })
 }
 
-/// Failure to read a sources file or provider-set description from disk.
+/// Failure to read a sources file, provider-set description or lock from disk.
 ///
 /// The message names the file; the cause, an [`io::Error`] or the [`InvalidDocument`] with every
 /// error found, is available through [`std::error::Error::source`] rather than repeated in the
@@ -202,7 +252,7 @@ pub enum BindingOrigin {
 }
 
 /// Whether a path package is read in place every time (`Live`) or fixed by its content digest
-/// (`Captured`).
+/// (`Captured`). A lock's package has the same two kinds (freshness.md section 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathKind {
     Live,
@@ -233,11 +283,18 @@ pub enum UsedBy {
     Package(String),
 }
 
+impl UsedBy {
+    /// The root path or package IRI, as written.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Root(text) | Self::Package(text) => text,
+        }
+    }
+}
+
 impl fmt::Display for UsedBy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Root(s) | Self::Package(s) => f.write_str(s),
-        }
+        f.write_str(self.as_str())
     }
 }
 
@@ -350,7 +407,7 @@ fn sources_file(value: &JsonValue, errors: &mut Vec<FormatError>) -> Option<Sour
 }
 
 /// A workspace binding, keyed by its IRI.
-fn binding<'a>(
+pub(crate) fn binding<'a>(
     value: &'a JsonValue,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
@@ -469,8 +526,13 @@ fn binding_fields<'a>(
     (iri, binding)
 }
 
-/// The `kind` of a path origin: `live` or `captured`. Any other string is `invalid-value`.
-fn path_kind(value: &JsonValue, at: &Pointer, errors: &mut Vec<FormatError>) -> Option<PathKind> {
+/// The `kind` of a path origin or a lock's package: `live` or `captured`. Any other string is
+/// `invalid-value`.
+pub(crate) fn path_kind(
+    value: &JsonValue,
+    at: &Pointer,
+    errors: &mut Vec<FormatError>,
+) -> Option<PathKind> {
     match string(value, at, errors)? {
         "live" => Some(PathKind::Live),
         "captured" => Some(PathKind::Captured),
@@ -487,7 +549,7 @@ fn path_kind(value: &JsonValue, at: &Pointer, errors: &mut Vec<FormatError>) -> 
 /// scheme is a package IRI. Without one, it is a root path, and it must be in `roots` or it is
 /// `unknown-root`. The constraint must be exact, or it is `inexact-constraint`. Neither error
 /// stops the override from being compared.
-fn override_entry<'a>(
+pub(crate) fn override_entry<'a>(
     value: &'a JsonValue,
     roots: &[&str],
     at: &Pointer,
@@ -675,7 +737,7 @@ fn provided<'a>(
 // only when the value can be checked further. A `None` always comes with at least one error.
 
 /// Returns the property `key` of `object`, or reports `missing-property` at its pointer.
-fn required<'a>(
+pub(crate) fn required<'a>(
     object: &'a JsonObject,
     key: &str,
     at: &Pointer,
@@ -694,7 +756,7 @@ fn required<'a>(
 /// `unknown-property`, both at the property's own pointer. An unknown property on its own still
 /// leaves the object usable, so its known properties can be checked. A value that isn't an object
 /// is `invalid-type` at `at`.
-fn object<'a>(
+pub(crate) fn object<'a>(
     value: &'a JsonValue,
     required: &[&str],
     optional: &[&str],
@@ -721,7 +783,7 @@ fn object<'a>(
 }
 
 /// Returns the string at `at`, which may be empty. Any other type is `invalid-type`.
-fn string<'a>(
+pub(crate) fn string<'a>(
     value: &'a JsonValue,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
@@ -736,7 +798,7 @@ fn string<'a>(
 
 /// Returns the string at `at` if it isn't empty. An empty string is `invalid-value`. Any other
 /// type is reported only as `invalid-type`, by [`string`].
-fn non_empty<'a>(
+pub(crate) fn non_empty<'a>(
     value: &'a JsonValue,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
@@ -794,7 +856,7 @@ fn path<'a>(value: &'a JsonValue, at: &Pointer, errors: &mut Vec<FormatError>) -
 /// `duplicate-entry` at the later entry. That only adds an error; the items are still returned.
 /// Every entry is checked, even after one fails. A value that isn't an array is `invalid-type` at
 /// `at`.
-fn array<'a, K: Ord, T>(
+pub(crate) fn array<'a, K: Ord, T>(
     value: &'a JsonValue,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
@@ -1076,7 +1138,7 @@ fn git_location<'a>(
 
 /// The origin at `at` as resolved, in a provider-set entry: a path, Git at a full commit, or an
 /// archive.
-fn resolved_origin(
+pub(crate) fn resolved_origin(
     value: &JsonValue,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
@@ -1119,7 +1181,7 @@ fn resolved_git(
 /// isn't 64 lowercase hexadecimal digits is one `invalid-digest` at the digest itself. `format`
 /// and `policy` aren't checked further. A wrong one fails when the digest is recomputed
 /// (included-tree.md H3).
-fn content_digest(
+pub(crate) fn content_digest(
     value: &JsonValue,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
@@ -1162,7 +1224,7 @@ fn content_digest(
 /// The outer `Option` says whether the selection is valid, and the inner one whether it names a
 /// provider set. Each value is reported at its own pointer. A `url` counts as an unknown
 /// property, not as another way to name the description (vector `provider-set-url`).
-fn selection(
+pub(crate) fn selection(
     value: &JsonValue,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
