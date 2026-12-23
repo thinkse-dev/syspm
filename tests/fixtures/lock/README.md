@@ -10,7 +10,7 @@ expected error was written by hand.
 | ------------ | --------------------------------------------------------------------------------- | ----- |
 | `valid`      | A lock in `valid/`. It must validate and be rewritten byte for byte. With `built_from`, it must also be exactly the lock built from the freshness base state with those edits. | 9 |
 | `invalid`    | A valid lock with patch operations, raw `text`, or `hex`, and every expected error as `[code, RFC 6901 pointer]` | 62 |
-| `resolution` | Edits to the freshness base state that must not produce a lock, with the expected code | 20 |
+| `resolution` | Edits to the freshness base state that must not produce a lock, with the expected code | 22 |
 
 `freshness-locks/` holds the lock for the `before` state of each of the 45
 [freshness cases](../freshness/). An implementation's builder must produce

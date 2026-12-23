@@ -13,16 +13,16 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use syspm_core::{
-    Binding, BindingOrigin, Choice, Closure, Cycle, Difference, InvalidDocument, JsonLimits,
-    Override, Package, PathKind, ProviderSetSelection, ReadError, ReadManifestError, Resolution,
-    ResolveError, ResolveLimits, ResolvedOrigin, RootBinding, Tree, Usage, UsageRequirement,
-    UsageResult, UsedBy, Variant, VersionMismatch, read_sources_file, resolve,
+    Binding, BindingOrigin, Choice, Closure, Cycle, Difference, IncludedTreeError, InvalidDocument,
+    JsonLimits, Override, Package, PathKind, ProviderSetSelection, ReadError, ReadManifestError,
+    Resolution, ResolveError, ResolveLimits, ResolvedOrigin, RootBinding, Tree, Usage,
+    UsageRequirement, UsageResult, UsedBy, Variant, VersionMismatch, read_included_tree,
+    read_sources_file, resolve,
 };
 use tempfile::TempDir;
 
 /// Cases that need something resolution doesn't have yet, each with the reason.
 const SKIPPED: &[(&str, &str)] = &[
-    ("provider-set-content-mismatch", "needs the content digest"),
     ("unknown-revision", "needs Git"),
     ("unknown-branch", "needs Git"),
 ];
@@ -44,15 +44,23 @@ fn sources_file(dir: &Path) -> PathBuf {
 
 #[test]
 fn every_resolution_case_fails_with_its_code() {
+    // Every case runs before any failure is reported, so a single run shows them all.
     let skipped: BTreeSet<&str> = SKIPPED.iter().map(|(name, _)| *name).collect();
+    let mut failures = Vec::new();
     for name in resolution_case_names() {
         if skipped.contains(name.as_str()) {
             continue;
         }
         let (_dir, result, expected) = resolve_case(&name);
-        let error = result.expect_err(&name);
-        assert_eq!(error.code(), expected, "{name}: {error:?}");
+        match result {
+            Ok(_) => failures.push(format!("{name}: resolved, expected {expected}")),
+            Err(error) if error.code() != expected => {
+                failures.push(format!("{name}: expected {expected}, found {error:?}"));
+            }
+            Err(_) => {}
+        }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -144,15 +152,21 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// A provider-set entry for `iri`, at `origin` with `version`. Digests aren't compared yet, so
-/// any valid value will do.
+/// The digest value [`entry`] writes. [`resolve_state`] replaces it with the digest of the
+/// entry's content (see [`with_entry_digests`]).
+fn digest_to_fill_in() -> String {
+    "0".repeat(64)
+}
+
+/// A provider-set entry for `iri`, at `origin` with `version`, and the digest
+/// [`digest_to_fill_in`].
 fn entry(iri: &str, origin: Value, version: &str) -> Value {
     json!({
         "digest": {
             "algorithm": "sha256",
             "format": "included-tree-v1",
             "policy": "default-v1",
-            "value": "0".repeat(64),
+            "value": digest_to_fill_in(),
         },
         "iri": iri,
         "origin": origin,
@@ -196,13 +210,86 @@ fn with_json(json: JsonLimits) -> ResolveLimits {
     }
 }
 
-/// Writes `state` into a new temporary directory and resolves it with `limits`.
+/// `state` with the real digest in place of each [`digest_to_fill_in`] in a selected description,
+/// and the new SHA-256 in each selection of a description that changes.
+///
+/// Most tests build a description before they edit the content it names, so they can't give its
+/// digest themselves. A description is left as written when a selection of it has another
+/// SHA-256 or it doesn't parse. An entry is left as written when its origin isn't a path or its
+/// content has no digest. So a test of those failures sees exactly what it wrote.
+fn with_entry_digests(state: &Value) -> Value {
+    let mut state = state.clone();
+    let dir = tempfile::tempdir().unwrap();
+    write_workspace(&state, dir.path());
+    let mut selections = vec![state["provider_set"].clone()];
+    if let Some(entries) = state.get("root_provider_sets").and_then(Value::as_array) {
+        selections.extend(entries.iter().map(|e| e["providerSet"].clone()));
+    }
+    let paths: BTreeSet<String> = selections
+        .iter()
+        .filter_map(|s| s.get("path")?.as_str().map(str::to_owned))
+        .collect();
+    for path in paths {
+        let Some(text) = state["tree"][path.as_str()].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let sha256 = sha256_hex(text.as_bytes());
+        let selects_it = |s: &Value| s.get("path").is_some_and(|p| *p == path.as_str());
+        if selections
+            .iter()
+            .any(|s| selects_it(s) && s["sha256"] != sha256.as_str())
+        {
+            continue;
+        }
+        let Ok(mut set) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let Some(entries) = set.get_mut("provides").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let mut changed = false;
+        for entry in entries {
+            let Some(at) = entry["origin"]["path"].as_str() else {
+                continue;
+            };
+            if entry["digest"]["value"] != digest_to_fill_in().as_str() {
+                continue;
+            }
+            if let Ok(tree) = read_included_tree(&dir.path().join(at), JsonLimits::default()) {
+                entry["digest"]["value"] = Value::from(tree.digest.sha256);
+                changed = true;
+            }
+        }
+        if !changed {
+            continue;
+        }
+        let text = serde_json::to_string_pretty(&set).unwrap() + "\n";
+        let new_sha256 = sha256_hex(text.as_bytes());
+        state["tree"][path.as_str()] = Value::from(text);
+        if selects_it(&state["provider_set"]) {
+            state["provider_set"]["sha256"] = Value::from(new_sha256.as_str());
+        }
+        if let Some(entries) = state
+            .get_mut("root_provider_sets")
+            .and_then(Value::as_array_mut)
+        {
+            for entry in entries.iter_mut().filter(|e| selects_it(&e["providerSet"])) {
+                entry["providerSet"]["sha256"] = Value::from(new_sha256.as_str());
+            }
+        }
+    }
+    state
+}
+
+/// Writes `state` into a new temporary directory, with the digests of [`with_entry_digests`], and
+/// resolves it with `limits`.
 fn resolve_state(
     state: &Value,
     limits: ResolveLimits,
 ) -> (TempDir, Result<Resolution, ResolveError>) {
+    let state = with_entry_digests(state);
     let dir = tempfile::tempdir().unwrap();
-    write_workspace(state, dir.path());
+    write_workspace(&state, dir.path());
     let result = resolve(dir.path(), limits);
     (dir, result)
 }
@@ -214,7 +301,7 @@ fn an_entry_whose_content_has_another_version_is_a_content_mismatch() {
     let error = result.unwrap_err();
     assert_eq!(error.code(), "provider-set-content-mismatch");
     match error {
-        ResolveError::ProviderSetContentMismatch {
+        ResolveError::ProviderSetVersionMismatch {
             path,
             iri,
             declared,
@@ -258,7 +345,7 @@ fn a_directory_in_place_of_a_description_is_missing() {
 /// is anything else.
 fn content_unavailable(result: Result<Resolution, ResolveError>) -> (PathBuf, String) {
     match result {
-        Err(ResolveError::ProviderSetContentUnavailable { path, iri }) => (path, iri),
+        Err(ResolveError::ProviderSetContentUnavailable { path, iri, .. }) => (path, iri),
         other => panic!("not provider-set-content-unavailable: {other:?}"),
     }
 }
@@ -830,19 +917,22 @@ fn path_binding(iri: &str, path: &str, kind: PathKind) -> Binding {
     }
 }
 
-/// A captured package at the workspace path `path`, with `version` and `usages`.
-fn captured(path: &str, version: &str, usages: Vec<Usage>) -> Package {
+/// A captured package at the workspace path `path` in `workspace`, with `version` and `usages`.
+/// Its digest is that of the directory's included tree, which tests/included_tree.rs covers.
+fn captured(workspace: &Path, path: &str, version: &str, usages: Vec<Usage>) -> Package {
+    let tree = read_included_tree(&workspace.join(path), JsonLimits::default()).unwrap();
     Package::Captured {
         origin: ResolvedOrigin::Path(path.to_owned()),
         version: version.to_owned(),
         usages,
+        digest: tree.digest,
     }
 }
 
 /// The closures of a resolution that must succeed.
 fn closures(result: Result<Resolution, ResolveError>) -> BTreeMap<String, Closure> {
     match result {
-        Ok(resolution) => resolution.closures,
+        Ok(resolution) => resolution.closures().clone(),
         Err(error) => panic!("resolution failed: {error:?}"),
     }
 }
@@ -879,7 +969,7 @@ fn strings<const N: usize>(items: [&str; N]) -> [String; N] {
 
 #[test]
 fn the_base_state_resolves_to_its_closure() {
-    let (_dir, result) = resolve_state(&freshness_base(), ResolveLimits::default());
+    let (dir, result) = resolve_state(&freshness_base(), ResolveLimits::default());
     let closures = closures(result);
     assert_eq!(closures.keys().collect::<Vec<_>>(), ["."]);
 
@@ -910,11 +1000,11 @@ fn the_base_state_resolves_to_its_closure() {
         // The harness binds gauge-library to its stored content (see `write_workspace`).
         (
             GAUGE.to_owned(),
-            captured("objects/gauge-library", "0.1.0", vec![]),
+            captured(dir.path(), "objects/gauge-library", "0.1.0", vec![]),
         ),
         (
             UNITS.to_owned(),
-            captured("vendor/units-library", "0.1.0", vec![]),
+            captured(dir.path(), "vendor/units-library", "0.1.0", vec![]),
         ),
     ]);
     let expected = Closure {
@@ -997,11 +1087,12 @@ fn an_override_by_a_captured_package_applies_to_its_usages() {
         },
         "overrides": [override_json(UNITS, GAUGE, "0.2.0", "0.1.0")],
     });
-    let closure = root_closure(&edits);
+    let (dir, result) = resolve_edited(&edits);
+    let closure = &closures(result)["."];
     let usages = vec![usage(GAUGE, Some("0.2.0"), UsageResult::Overridden)];
     assert_eq!(
         closure.packages[UNITS],
-        captured("vendor/units-library", "0.1.0", usages)
+        captured(dir.path(), "vendor/units-library", "0.1.0", usages)
     );
 }
 
@@ -1731,7 +1822,7 @@ fn a_tree_with_two_owners_has_the_shortest_path_first_by_iri() {
 /// The differences of a resolution that must succeed.
 fn differences(result: Result<Resolution, ResolveError>) -> Vec<Difference> {
     match result {
-        Ok(resolution) => resolution.differences,
+        Ok(resolution) => resolution.differences().to_vec(),
         Err(error) => panic!("resolution failed: {error:?}"),
     }
 }
@@ -1759,16 +1850,16 @@ fn a_single_root_has_no_differences() {
 fn a_root_binding_to_another_package_is_a_difference() {
     let mut edits = with_test_rig("0.1.0");
     with_gauge_copy(&mut edits);
-    let (_dir, result) = resolve_edited(&edits);
+    let (dir, result) = resolve_edited(&edits);
     let expected = Difference {
         iri: GAUGE.to_owned(),
         variants: vec![
             Variant {
-                package: captured("objects/gauge-library", "0.1.0", vec![]),
+                package: captured(dir.path(), "objects/gauge-library", "0.1.0", vec![]),
                 roots: BTreeMap::from([(".".to_owned(), Choice::WorkspaceBinding)]),
             },
             Variant {
-                package: captured("vendor/gauge-copy", "0.1.0", vec![]),
+                package: captured(dir.path(), "vendor/gauge-copy", "0.1.0", vec![]),
                 roots: BTreeMap::from([(TEST_RIG.to_owned(), Choice::RootBinding)]),
             },
         ],
@@ -2453,6 +2544,136 @@ fn a_root_without_packages_resolves_with_a_limit_of_zero() {
     });
     let (_dir, result) = resolve_state(&patched(&freshness_base(), &edits), max_packages(0));
     assert!(closures(result)["."].packages.is_empty());
+}
+
+// ---- Included trees of captured content (sources.md section 6)
+
+/// A member of units-library whose path holds a backslash, which included-tree.md forbids (P3).
+const BACKSLASH_MEMBER: &str = "vendor/units-library/model/Units\\Notes.sysml";
+
+/// The tree errors `error` carries as its source, each as its code and paths. Panics if its source
+/// isn't an [`IncludedTreeError::Invalid`].
+fn tree_errors(error: &ResolveError) -> Vec<(String, Vec<String>)> {
+    let source = error
+        .source()
+        .unwrap_or_else(|| panic!("no source: {error:?}"));
+    match source.downcast_ref::<IncludedTreeError>() {
+        Some(IncludedTreeError::Invalid { errors, .. }) => errors
+            .iter()
+            .map(|e| {
+                let paths = e.paths().into_iter().map(str::to_owned).collect();
+                (e.code().to_owned(), paths)
+            })
+            .collect(),
+        other => panic!("source is not a tree error: {other:?}"),
+    }
+}
+
+/// The tree error both vectors give: the backslash member, relative to the package root.
+fn backslash_error() -> Vec<(String, Vec<String>)> {
+    vec![(
+        "backslash".to_owned(),
+        vec!["model/Units\\Notes.sysml".to_owned()],
+    )]
+}
+
+#[test]
+fn a_captured_tree_with_an_error_is_unavailable_with_the_tree_error_as_its_source() {
+    let (_dir, result, _) = resolve_case("captured-tree-error");
+    let error = result.unwrap_err();
+    assert!(
+        matches!(&error, ResolveError::UnavailableOrigin { root, iri, via, .. }
+            if root == "." && iri == UNITS && via == &[COMPONENT]),
+        "{error:?}"
+    );
+    assert_eq!(tree_errors(&error), backslash_error());
+}
+
+#[test]
+fn a_provided_tree_with_an_error_is_unavailable_with_the_tree_error_as_its_source() {
+    let (dir, result, _) = resolve_case("provider-set-content-tree-error");
+    let error = result.unwrap_err();
+    let description = dir.path().join("providers/units-set.provider-set.json");
+    assert!(
+        matches!(&error, ResolveError::ProviderSetContentUnavailable { path, iri, .. }
+            if *path == description && iri == UNITS),
+        "{error:?}"
+    );
+    assert_eq!(tree_errors(&error), backslash_error());
+}
+
+#[test]
+fn a_captured_package_with_no_project_has_no_tree_error() {
+    // The project is looked for first, so the backslash member is never checked.
+    let edits = json!({"tree": {
+        "vendor/units-library/.project.json": null,
+        BACKSLASH_MEMBER: "x\n",
+    }});
+    let (_dir, result) = resolve_edited(&edits);
+    let error = result.unwrap_err();
+    assert!(
+        matches!(&error, ResolveError::UnavailableOrigin { iri, .. } if iri == UNITS),
+        "{error:?}"
+    );
+    assert!(error.source().is_none(), "{error:?}");
+}
+
+#[test]
+fn a_captured_manifest_is_checked_before_the_tree() {
+    let edits = json!({"tree": {
+        "vendor/units-library/.project.json": "{not json\n",
+        BACKSLASH_MEMBER: "x\n",
+    }});
+    let (_dir, result) = resolve_edited(&edits);
+    assert_eq!(result.unwrap_err().code(), "invalid-package-manifest");
+}
+
+#[test]
+fn a_provided_manifest_is_checked_before_the_tree() {
+    let (state, _) = resolution_case("provider-set-content-tree-error");
+    let edits = json!({"tree": {"vendor/units-library/.project.json": "{not json\n"}});
+    let (_dir, result) = resolve_state(&patched(&state, &edits), ResolveLimits::default());
+    assert_eq!(result.unwrap_err().code(), "provider-set-content-invalid");
+}
+
+#[test]
+fn a_provided_tree_is_checked_before_its_digest() {
+    // The entry declares a digest that matches nothing, and the tree has an error. The tree error
+    // comes first: content with a tree error has no digest to compare.
+    let text = description(json!({"path": "vendor/units-library"}), "0.1.0")
+        .replace(&digest_to_fill_in(), &"f".repeat(64));
+    let edits = json!({"tree": {BACKSLASH_MEMBER: "x\n"}});
+    let state = patched(&selecting_valid(&text), &edits);
+    let (_dir, result) = resolve_state(&state, ResolveLimits::default());
+    assert_eq!(
+        result.unwrap_err().code(),
+        "provider-set-content-unavailable"
+    );
+}
+
+#[test]
+fn an_entry_with_another_digest_is_a_content_mismatch() {
+    // The version agrees, so only the digest differs.
+    let text = description(json!({"path": "vendor/units-library"}), "0.1.0")
+        .replace(&digest_to_fill_in(), &"f".repeat(64));
+    let (_dir, result) = resolve_state(&selecting_valid(&text), ResolveLimits::default());
+    assert_eq!(result.unwrap_err().code(), "provider-set-content-mismatch");
+}
+
+#[test]
+fn a_provided_package_records_the_digest_its_entry_declares() {
+    let state = providing_units(&json!({"bindings": bindings_without_units()}));
+    let (dir, result) = resolve_state(&state, ResolveLimits::default());
+    let closures = closures(result);
+    let tree = read_included_tree(
+        &dir.path().join("vendor/units-library"),
+        JsonLimits::default(),
+    )
+    .unwrap();
+    match &closures["."].packages[UNITS] {
+        Package::Provided { digest, .. } => assert_eq!(*digest, tree.digest),
+        other => panic!("{other:?}"),
+    }
 }
 
 // ---- Links (sources.md section 6, Links and limits; safety.md section 4)

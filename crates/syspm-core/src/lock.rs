@@ -9,7 +9,9 @@
 //! Writing builds the lock's JSON and writes it with [`write_json`], sorting each array as
 //! lock.md section 9 says.
 
-use crate::resolve::{Tree, Usage, UsageResult, cycle_components, result};
+use crate::resolve::{
+    Closure, Package, Resolution, Tree, Usage, UsageResult, cycle_components, result,
+};
 use crate::shared_formats::{JsonLimits, JsonObject, JsonValue, check_path, write_json};
 use crate::sources::{
     Archive, ArchiveLocation, Binding, BindingOrigin, ContentDigest, FormatCode, FormatError,
@@ -25,56 +27,26 @@ use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lock {
     /// The closures, keyed by root path. There is at least one.
-    pub closures: BTreeMap<String, LockedClosure>,
+    closures: BTreeMap<String, Closure>,
 }
 
-/// What a lock records for one root: what this format would record for a workspace with that
-/// root as its only root.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LockedClosure {
-    /// The root's tree and each live package's tree, keyed by workspace path (section 2).
-    pub trees: BTreeMap<String, Tree>,
-    /// Every package the root reaches, keyed by usage IRI (section 3).
-    pub packages: BTreeMap<String, LockedPackage>,
-    /// The effective binding of each package that came from a binding (section 6).
-    pub bindings: Vec<Binding>,
-    /// The overrides that apply in this closure (section 6).
-    pub overrides: Vec<Override>,
-    /// The root's effective provider-set selection (section 6).
-    pub provider_set: Option<ProviderSetSelection>,
+/// A `Lock` comes only from [`read_lock`] or from a [`Resolution`], so [`write_lock`] never
+/// writes a lock that `read_lock` would refuse.
+impl Lock {
+    /// The closures, keyed by root path. There is at least one.
+    pub fn closures(&self) -> &BTreeMap<String, Closure> {
+        &self.closures
+    }
 }
 
-/// A package in a lock (lock.md section 3).
-///
-/// Unlike [`Package`](crate::Package), a captured package carries its content digest.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LockedPackage {
-    /// From a live path binding. Its version and usages are in its tree.
-    Live {
-        /// The workspace path of the package's directory, which is also its key in
-        /// [`LockedClosure::trees`].
-        path: String,
-    },
-    /// From a captured binding.
-    Captured {
-        /// Where the content came from.
-        origin: ResolvedOrigin,
-        /// The version its `.project.json` declares.
-        version: String,
-        /// The `included-tree-v1` digest of its content.
-        digest: ContentDigest,
-        /// The usages in its `.project.json`.
-        usages: Vec<Usage>,
-    },
-    /// From the root's provider set. Its usages are neither recorded nor followed.
-    Provided {
-        /// The origin given in the provider-set entry.
-        origin: ResolvedOrigin,
-        /// The version the entry declares.
-        version: String,
-        /// The content digest the entry declares.
-        digest: ContentDigest,
-    },
+/// The lock for a resolution that succeeded. The differences report isn't part of a lock, so it
+/// is dropped.
+impl From<Resolution> for Lock {
+    fn from(resolution: Resolution) -> Self {
+        Self {
+            closures: resolution.closures,
+        }
+    }
 }
 
 /// A closure as the schema stage reads it, with its packages still loose.
@@ -470,13 +442,13 @@ fn package_record(
 ///
 /// Each fault gives one error. So a live package's path origin counts as using its tree even when
 /// the package is otherwise inconsistent, and a package is compared with its binding only if it
-/// fits a [`LockedPackage`].
+/// fits a [`Package`].
 fn record_rules(
     root: &str,
     closure: ClosureRecord,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
-) -> Option<LockedClosure> {
+) -> Option<Closure> {
     let ClosureRecord {
         trees,
         packages,
@@ -578,7 +550,7 @@ fn record_rules(
     if errors.len() > error_count {
         return None;
     }
-    Some(LockedClosure {
+    Some(Closure {
         trees,
         packages: locked_packages,
         bindings,
@@ -593,28 +565,28 @@ fn record_rules(
 /// The package must have the binding's kind, and its origin must be the binding's. A Git binding
 /// at a commit needs that commit. At a tag or a branch, any commit agrees. The package records the
 /// commit it was resolved to, and the requested tag or branch stays in the binding (section 4).
-fn binding_agrees(origin: &BindingOrigin, package: &LockedPackage) -> bool {
+fn binding_agrees(origin: &BindingOrigin, package: &Package) -> bool {
     match (origin, package) {
         (
             BindingOrigin::Path {
                 path,
                 kind: PathKind::Live,
             },
-            LockedPackage::Live { path: recorded },
+            Package::Live { path: recorded },
         ) => recorded == path,
         (
             BindingOrigin::Path {
                 path,
                 kind: PathKind::Captured,
             },
-            LockedPackage::Captured {
+            Package::Captured {
                 origin: ResolvedOrigin::Path(recorded),
                 ..
             },
         ) => recorded == path,
         (
             BindingOrigin::Git(request),
-            LockedPackage::Captured {
+            Package::Captured {
                 origin: ResolvedOrigin::Git(recorded),
                 ..
             },
@@ -628,7 +600,7 @@ fn binding_agrees(origin: &BindingOrigin, package: &LockedPackage) -> bool {
         }
         (
             BindingOrigin::Archive(archive),
-            LockedPackage::Captured {
+            Package::Captured {
                 origin: ResolvedOrigin::Archive(recorded),
                 ..
             },
@@ -643,7 +615,7 @@ fn binding_agrees(origin: &BindingOrigin, package: &LockedPackage) -> bool {
 /// A live package comes from a binding, has a path origin, and has no version, digest or usages.
 /// A captured package from a binding has all three. A provider-set package has a version and a
 /// digest, but no usages.
-fn locked_package(record: PackageRecord) -> Option<LockedPackage> {
+fn locked_package(record: PackageRecord) -> Option<Package> {
     match record {
         PackageRecord {
             kind: PathKind::Live,
@@ -652,7 +624,7 @@ fn locked_package(record: PackageRecord) -> Option<LockedPackage> {
             version: None,
             digest: None,
             usages: None,
-        } => Some(LockedPackage::Live { path }),
+        } => Some(Package::Live { path }),
         PackageRecord {
             kind: PathKind::Captured,
             source: PackageSource::Binding,
@@ -660,7 +632,7 @@ fn locked_package(record: PackageRecord) -> Option<LockedPackage> {
             version: Some(version),
             digest: Some(digest),
             usages: Some(usages),
-        } => Some(LockedPackage::Captured {
+        } => Some(Package::Captured {
             origin,
             version,
             digest,
@@ -673,7 +645,7 @@ fn locked_package(record: PackageRecord) -> Option<LockedPackage> {
             version: Some(version),
             digest: Some(digest),
             usages: None,
-        } => Some(LockedPackage::Provided {
+        } => Some(Package::Provided {
             origin,
             version,
             digest,
@@ -690,7 +662,7 @@ fn locked_package(record: PackageRecord) -> Option<LockedPackage> {
 /// Each usage must name a recorded package and record the result section 5 gives. Each override
 /// must apply, which is checked only when every usage names a known package. Each package must be
 /// reachable from the root's tree, and no package may be on a cycle.
-fn graph_rules(root: &str, closure: &LockedClosure, at: &Pointer, errors: &mut Vec<FormatError>) {
+fn graph_rules(root: &str, closure: &Closure, at: &Pointer, errors: &mut Vec<FormatError>) {
     let trees_at = at.key("trees");
     let packages_at = at.key("packages");
 
@@ -703,7 +675,7 @@ fn graph_rules(root: &str, closure: &LockedClosure, at: &Pointer, errors: &mut V
             owners.push(UsedBy::Root(path.clone()));
         }
         for (iri, package) in &closure.packages {
-            if let LockedPackage::Live { path: origin } = package
+            if let Package::Live { path: origin } = package
                 && origin == path
             {
                 owners.push(UsedBy::Package(iri.clone()));
@@ -712,7 +684,7 @@ fn graph_rules(root: &str, closure: &LockedClosure, at: &Pointer, errors: &mut V
         usage_lists.push((trees_at.key(path).key("usages"), owners, &tree.usages));
     }
     for (iri, package) in &closure.packages {
-        if let LockedPackage::Captured { usages, .. } = package {
+        if let Package::Captured { usages, .. } = package {
             usage_lists.push((
                 packages_at.key(iri).key("usages"),
                 vec![UsedBy::Package(iri.clone())],
@@ -769,12 +741,12 @@ fn graph_rules(root: &str, closure: &LockedClosure, at: &Pointer, errors: &mut V
     let mut uses = BTreeMap::<&str, Vec<&str>>::new();
     for (iri, package) in &closure.packages {
         let usages = match package {
-            LockedPackage::Live { path } => match closure.trees.get(path) {
+            Package::Live { path } => match closure.trees.get(path) {
                 Some(tree) => &tree.usages,
                 None => continue,
             },
-            LockedPackage::Captured { usages, .. } => usages,
-            LockedPackage::Provided { .. } => continue,
+            Package::Captured { usages, .. } => usages,
+            Package::Provided { .. } => continue,
         };
         uses.insert(iri, known_packages(closure, usages));
     }
@@ -813,7 +785,7 @@ fn graph_rules(root: &str, closure: &LockedClosure, at: &Pointer, errors: &mut V
 
 /// The resources of `usages` that are packages recorded in `closure`. An unknown resource is
 /// already an `unknown-package` error, so it has no place in the graph.
-fn known_packages<'a>(closure: &LockedClosure, usages: &'a [Usage]) -> Vec<&'a str> {
+fn known_packages<'a>(closure: &Closure, usages: &'a [Usage]) -> Vec<&'a str> {
     usages
         .iter()
         .map(|usage| usage.resource.as_str())
@@ -822,12 +794,10 @@ fn known_packages<'a>(closure: &LockedClosure, usages: &'a [Usage]) -> Vec<&'a s
 }
 
 /// The version bound to `iri` in `closure`: a live package's tree's version, or the package's own.
-fn bound_version<'a>(closure: &'a LockedClosure, iri: &str) -> Option<&'a str> {
+fn bound_version<'a>(closure: &'a Closure, iri: &str) -> Option<&'a str> {
     match closure.packages.get(iri)? {
-        LockedPackage::Live { path } => closure.trees.get(path)?.version.as_deref(),
-        LockedPackage::Captured { version, .. } | LockedPackage::Provided { version, .. } => {
-            Some(version)
-        }
+        Package::Live { path } => closure.trees.get(path)?.version.as_deref(),
+        Package::Captured { version, .. } | Package::Provided { version, .. } => Some(version),
     }
 }
 
@@ -850,13 +820,13 @@ enum Input<'a> {
 /// records a version for it, or the first that records the same input for a package. A
 /// difference is reported at the later closure, so one fault is reported once, where it is.
 fn closure_rules(
-    closures: &BTreeMap<String, LockedClosure>,
+    closures: &BTreeMap<String, Closure>,
     at: &Pointer,
     errors: &mut Vec<FormatError>,
 ) {
     let mut first_trees = BTreeMap::new();
     let mut first_versions = BTreeMap::new();
-    let mut earlier_closures = Vec::<&LockedClosure>::new();
+    let mut earlier_closures = Vec::<&Closure>::new();
     for (root, closure) in closures {
         let root_at = at.key(root);
         let trees_at = root_at.key("trees");
@@ -897,14 +867,14 @@ fn closure_rules(
 
 /// The input of `package`, recorded for `iri` in `closure`: the binding for `iri` for a live or
 /// captured package, and the closure's selection for a provided one.
-fn input<'a>(closure: &'a LockedClosure, iri: &str, package: &LockedPackage) -> Option<Input<'a>> {
+fn input<'a>(closure: &'a Closure, iri: &str, package: &Package) -> Option<Input<'a>> {
     match package {
-        LockedPackage::Live { .. } | LockedPackage::Captured { .. } => closure
+        Package::Live { .. } | Package::Captured { .. } => closure
             .bindings
             .iter()
             .find(|b| b.iri == iri)
             .map(Input::Binding),
-        LockedPackage::Provided { .. } => closure.provider_set.as_ref().map(Input::Selection),
+        Package::Provided { .. } => closure.provider_set.as_ref().map(Input::Selection),
     }
 }
 
@@ -921,19 +891,17 @@ fn usages_as_set(usages: &[Usage]) -> BTreeSet<(&str, Option<&str>)> {
 /// source, and the same `origin`, `version`, `digest` and usages (lock.md section 8). A live
 /// package records only its path. Its version and usages are its tree's, which the tree rule
 /// compares.
-fn record_matches(a: &LockedPackage, b: &LockedPackage) -> bool {
+fn record_matches(a: &Package, b: &Package) -> bool {
     match (a, b) {
-        (LockedPackage::Live { path: a_path }, LockedPackage::Live { path: b_path }) => {
-            a_path == b_path
-        }
+        (Package::Live { path: a_path }, Package::Live { path: b_path }) => a_path == b_path,
         (
-            LockedPackage::Captured {
+            Package::Captured {
                 origin: a_origin,
                 version: a_version,
                 digest: a_digest,
                 usages: a_usages,
             },
-            LockedPackage::Captured {
+            Package::Captured {
                 origin: b_origin,
                 version: b_version,
                 digest: b_digest,
@@ -946,12 +914,12 @@ fn record_matches(a: &LockedPackage, b: &LockedPackage) -> bool {
                 && usages_as_set(a_usages) == usages_as_set(b_usages)
         }
         (
-            LockedPackage::Provided {
+            Package::Provided {
                 origin: a_origin,
                 version: a_version,
                 digest: a_digest,
             },
-            LockedPackage::Provided {
+            Package::Provided {
                 origin: b_origin,
                 version: b_version,
                 digest: b_digest,
@@ -982,7 +950,7 @@ fn text(value: &str) -> JsonValue {
 }
 
 /// A closure, with its bindings sorted by `iri` and its overrides by `usedBy`, then `iri`.
-fn closure_json(closure: &LockedClosure) -> JsonValue {
+fn closure_json(closure: &Closure) -> JsonValue {
     let trees = closure
         .trees
         .iter()
@@ -1047,14 +1015,14 @@ fn usage_json(usage: &Usage) -> JsonValue {
 }
 
 /// A package, with the properties its kind and source need (lock.md section 3).
-fn package_json(package: &LockedPackage) -> JsonValue {
+fn package_json(package: &Package) -> JsonValue {
     match package {
-        LockedPackage::Live { path } => json_object([
+        Package::Live { path } => json_object([
             ("kind", text(kind_text(PathKind::Live))),
             ("source", text(source_text(&PackageSource::Binding))),
             ("origin", json_object([("path", text(path))])),
         ]),
-        LockedPackage::Captured {
+        Package::Captured {
             origin,
             version,
             digest,
@@ -1067,7 +1035,7 @@ fn package_json(package: &LockedPackage) -> JsonValue {
             ("digest", digest_json(digest)),
             ("usages", usages_json(usages)),
         ]),
-        LockedPackage::Provided {
+        Package::Provided {
             origin,
             version,
             digest,
