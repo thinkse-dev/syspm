@@ -122,7 +122,7 @@ Resolution reads the sources file, the selected descriptions, and the projects t
 **For each distinct effective selection**, resolution:
 
 1. **Checks the description.** It must exist (`provider-set-missing`) and be readable (`unreadable-provider-set`), its bytes must hash to the selected `sha256` (`provider-set-sha256-mismatch`), and it must follow `provider-set-v1` (`invalid-provider-set`).
-2. **Checks every entry, used or not.** The content at its origin must be obtainable and hold a project (`provider-set-content-unavailable`), with a valid `.project.json` (`provider-set-content-invalid`). It must have the declared digest and version (`provider-set-content-mismatch`). Every usage inside it must name an IRI the set provides (`provider-set-not-closed`).
+2. **Checks every entry, used or not.** The content at its origin must be obtainable and hold a project (`provider-set-content-unavailable`), with a valid `.project.json` (`provider-set-content-invalid`). Its included tree must then be readable and pass [included-tree.md](included-tree.md) (`provider-set-content-unavailable`): content with a tree error has no digest. It must have the declared digest and version (`provider-set-content-mismatch`). Every usage inside it must name an IRI the set provides (`provider-set-not-closed`).
 3. **Refuses an IRI from two places.** For each listed root, a workspace binding or one of the root's root bindings for an IRI that the root's effective selection provides is `ambiguous-iri`, used or not.
 4. **Records provided packages without usages.** Each is a captured package with `source: "providerSet"` and the entry's origin, version and digest. Its usages are not recorded or followed: the set is one unit, and cycles inside it are not package cycles. Step 2 makes this safe, because nothing inside the set can reach a package outside it.
 5. **Checks constraints as for any package.** A usage of a provided IRI is checked against the entry's version ([package-identity.md](package-identity.md) section 7).
@@ -139,7 +139,7 @@ Resolution reads the sources file, the selected descriptions, and the projects t
    - `unknown-revision`: a Git tag or branch the repository does not have;
    - `live-package-missing`: a live binding's directory holds no project;
    - `invalid-package-manifest`: a bound package's `.project.json` cannot be read or is not valid;
-   - `unavailable-origin`: content the resolver cannot obtain, for example an archive origin (not read yet), a repository it cannot reach, or a captured path that holds no project. An offline run that needs the network fails with `network-required` instead ([modes.md](modes.md) section 6);
+   - `unavailable-origin`: content the resolver cannot obtain, for example an archive origin (not read yet), a repository it cannot reach, a captured path that holds no project, or captured content whose included tree cannot be read or breaks [included-tree.md](included-tree.md), which is checked after its `.project.json`. Content with a tree error has no digest, so it cannot be captured. An offline run that needs the network fails with `network-required` instead ([modes.md](modes.md) section 6);
    - `path-through-link`: a root, or the path of a live or captured binding, passes through a symbolic link;
    - `resource-limit:maxPackages`: the root's closure would record more than `maxPackages` packages;
 6. results: `version-mismatch`, an exact constraint the bound version does not meet, with no override;

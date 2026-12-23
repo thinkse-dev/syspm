@@ -3,8 +3,8 @@
 //! Resolution reads the sources file, the provider-set descriptions it selects, and the projects
 //! they point to. It produces one closure per listed root, or stops at the first error, checking
 //! in the order section 6 gives. A closure holds what the lock will record for its root
-//! (docs/specs/lock.md sections 2–6), except the digests of captured packages. Those are computed
-//! later, when each package is stored.
+//! (docs/specs/lock.md sections 2–6), including the digest of each captured package's included
+//! tree.
 //!
 //! Every file it reads is held to the JSON limits of docs/specs/safety.md section 6, and each
 //! closure to `maxPackages`. Each path it resolves is checked one segment at a time, refusing a
@@ -13,6 +13,7 @@
 //! This module always resolves every listed root. Resolving only some of them would need the
 //! other roots' closures from the existing lock, and this module doesn't read the lock.
 
+use crate::included_tree::{IncludedTreeError, read_included_tree};
 use crate::interchange::PROJECT_MANIFEST;
 use crate::shared_formats::{JsonLimits, read_json_file};
 use crate::sources::{
@@ -41,10 +42,25 @@ const DEFAULT_MAX_PACKAGES: usize = 10_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolution {
     /// One closure for each listed root, keyed by the root's path.
-    pub closures: BTreeMap<String, Closure>,
+    pub(crate) closures: BTreeMap<String, Closure>,
     /// Each IRI that resolves to different packages in different closures, in UTF-8 order of the
     /// IRI (sources.md section 6).
-    pub differences: Vec<Difference>,
+    differences: Vec<Difference>,
+}
+
+/// The fields are read-only outside the crate, so a [`Lock`](crate::Lock) built from a
+/// resolution is one that `resolve` made.
+impl Resolution {
+    /// One closure for each listed root, keyed by the root's path.
+    pub fn closures(&self) -> &BTreeMap<String, Closure> {
+        &self.closures
+    }
+
+    /// Each IRI that resolves to different packages in different closures, in UTF-8 order of the
+    /// IRI (sources.md section 6).
+    pub fn differences(&self) -> &[Difference] {
+        &self.differences
+    }
 }
 
 /// An IRI that two or more closures record as different packages (sources.md section 6).
@@ -154,6 +170,8 @@ pub enum Package {
         version: String,
         /// The usages in its `.project.json`, with duplicates removed.
         usages: Vec<Usage>,
+        /// The `included-tree-v1` digest of its content.
+        digest: ContentDigest,
     },
     /// From the root's provider set. Its usages are neither recorded nor followed (sources.md
     /// section 6).
@@ -205,13 +223,19 @@ pub enum ResolveError {
     /// A selected provider-set description exists but could not be read.
     #[error("cannot read provider-set description {}", path.display())]
     UnreadableProviderSet { path: PathBuf, source: io::Error },
-    /// A provider-set entry's content can't be obtained. For now that means a Git or archive
-    /// origin, which syspm doesn't read yet, or a path that holds no project.
+    /// A provider-set entry's content can't be obtained. That means a Git or archive origin,
+    /// which can't be read yet, a path that holds no project, or content whose included tree
+    /// can't be read or breaks included-tree.md. `source` is the tree error in that last case,
+    /// and `None` otherwise.
     #[error(
         "cannot obtain the content of {iri} in provider-set description {}",
         path.display()
     )]
-    ProviderSetContentUnavailable { path: PathBuf, iri: String },
+    ProviderSetContentUnavailable {
+        path: PathBuf,
+        iri: String,
+        source: Option<IncludedTreeError>,
+    },
     /// A provider-set entry's project manifest could not be read, or is invalid.
     #[error(
         "invalid project manifest for {iri} in provider-set description {}",
@@ -222,18 +246,30 @@ pub enum ResolveError {
         iri: String,
         source: ReadManifestError,
     },
-    /// A provider-set entry's content doesn't match what the entry declares. Until content
-    /// digests are computed, only the version is compared.
+    /// A provider-set entry's version doesn't match what the entry declares.
     #[error(
         "{iri} in provider-set description {} declares version {declared}, and its content has \
          {found}",
         path.display()
     )]
-    ProviderSetContentMismatch {
+    ProviderSetVersionMismatch {
         path: PathBuf,
         iri: String,
         declared: String,
         found: String,
+    },
+    /// A provider-set entry's content doesn't have the digest the entry declares.
+    #[error(
+        "{iri} in provider-set description {} declares digest {}, and its content has {}",
+        path.display(),
+        declared.sha256,
+        found.sha256
+    )]
+    ProviderSetDigestMismatch {
+        path: PathBuf,
+        iri: String,
+        declared: Box<ContentDigest>,
+        found: Box<ContentDigest>,
     },
     /// A provided project uses an IRI its provider set does not provide.
     #[error(
@@ -287,8 +323,10 @@ pub enum ResolveError {
         via: Vec<String>,
         path: PathBuf,
     },
-    /// The walk from a root reached a binding whose content can't be obtained. For now that means
-    /// a Git or archive origin, which syspm doesn't read yet, or a captured path with no project.
+    /// The walk from a root reached a binding whose content can't be obtained. That means a Git
+    /// or archive origin, which can't be read yet, a captured path with no project, or captured
+    /// content whose included tree can't be read or breaks included-tree.md. `source` is the tree
+    /// error in that last case, and `None` otherwise.
     #[error(
         "cannot obtain the content of {iri}, reached from root {root}{}",
         through(via)
@@ -297,6 +335,7 @@ pub enum ResolveError {
         root: String,
         iri: String,
         via: Vec<String>,
+        source: Option<IncludedTreeError>,
     },
     /// The walk from a root reached a bound package whose project manifest could not be read, or
     /// is invalid.
@@ -358,7 +397,9 @@ impl ResolveError {
             Self::UnreadableProviderSet { .. } => "unreadable-provider-set",
             Self::ProviderSetContentUnavailable { .. } => "provider-set-content-unavailable",
             Self::ProviderSetContentInvalid { .. } => "provider-set-content-invalid",
-            Self::ProviderSetContentMismatch { .. } => "provider-set-content-mismatch",
+            Self::ProviderSetVersionMismatch { .. } | Self::ProviderSetDigestMismatch { .. } => {
+                "provider-set-content-mismatch"
+            }
             Self::ProviderSetNotClosed { .. } => "provider-set-not-closed",
             Self::AmbiguousIri { .. } => "ambiguous-iri",
             Self::InvalidRootManifest { .. } => "invalid-root-manifest",
@@ -647,10 +688,11 @@ fn read_description(
 }
 
 /// Step 3 for one description. Checks every entry in array order, whether anything uses it or
-/// not. For a path entry, the declared version must match the one in its content, and every
-/// usage in its content must name an IRI the set provides. Digests will be compared once they
-/// are computed. Git and archive entries can't be read yet, so they fail with
-/// `provider-set-content-unavailable`, as does a path that holds no project.
+/// not. For a path entry, the manifest is read first and then the included tree. The tree's
+/// digest must be the declared one, the manifest's version must be the declared one, and every
+/// usage in the manifest must name an IRI the set provides. Git and archive entries can't be read
+/// yet, so they fail with `provider-set-content-unavailable`, as does a path that holds no project
+/// or a tree that can't be read or breaks included-tree.md.
 fn check_entries(
     workspace: &Path,
     selection: &ProviderSetSelection,
@@ -664,6 +706,7 @@ fn check_entries(
             return Err(ResolveError::ProviderSetContentUnavailable {
                 path: description,
                 iri: entry.iri.clone(),
+                source: None,
             });
         };
         check_no_link(workspace, path)?;
@@ -673,6 +716,7 @@ fn check_entries(
                 return Err(ResolveError::ProviderSetContentUnavailable {
                     path: description,
                     iri: entry.iri.clone(),
+                    source: None,
                 });
             }
             Err(source) => {
@@ -683,8 +727,26 @@ fn check_entries(
                 });
             }
         };
+        let tree = match read_included_tree(&workspace.join(path), limits) {
+            Ok(tree) => tree,
+            Err(error) => {
+                return Err(ResolveError::ProviderSetContentUnavailable {
+                    path: description,
+                    iri: entry.iri.clone(),
+                    source: Some(error),
+                });
+            }
+        };
+        if tree.digest != entry.digest {
+            return Err(ResolveError::ProviderSetDigestMismatch {
+                path: description,
+                iri: entry.iri.clone(),
+                declared: Box::new(entry.digest.clone()),
+                found: Box::new(tree.digest),
+            });
+        }
         if manifest.version != entry.version {
-            return Err(ResolveError::ProviderSetContentMismatch {
+            return Err(ResolveError::ProviderSetVersionMismatch {
                 path: description,
                 iri: entry.iri.clone(),
                 declared: entry.version.clone(),
@@ -852,6 +914,7 @@ enum WalkPackage {
         origin: ResolvedOrigin,
         version: String,
         usages: Vec<DeclaredUsage>,
+        digest: ContentDigest,
     },
     Provided {
         origin: ResolvedOrigin,
@@ -867,7 +930,9 @@ enum WalkPackage {
 /// which error comes first, and the shared test vectors expect it. Each IRI is looked up once.
 /// If `set` provides it, the entry is used and its usages aren't followed. Otherwise its
 /// effective binding is used: a live path records a tree, and a captured path records its
-/// usages, both read in place. Git and archive origins can't be read yet, so they fail with
+/// usages and the digest of its included tree, all read in place. The tree is read after the
+/// manifest, and a tree that can't be read or breaks included-tree.md is `unavailable-origin`
+/// (sources.md section 6). Git and archive origins can't be read yet, so they fail with
 /// `unavailable-origin`.
 ///
 /// If a live package's path is the root's own path, the root's tree gets the package's version.
@@ -940,6 +1005,7 @@ fn walk(
                 root: root.to_owned(),
                 iri,
                 via: path_to(&reached_from),
+                source: None,
             });
         };
         check_no_link(workspace, path)?;
@@ -957,6 +1023,7 @@ fn walk(
                         root: root.to_owned(),
                         iri,
                         via: path_to(&reached_from),
+                        source: None,
                     },
                 });
             }
@@ -976,7 +1043,6 @@ fn walk(
                 .iter()
                 .map(|u| (u.resource.clone(), Some(iri.clone()))),
         );
-        reached_from.insert(iri.clone(), from);
         let package = match kind {
             PathKind::Live => {
                 // If this is the root's own tree, keep its entry and just add the version.
@@ -989,12 +1055,27 @@ fn walk(
                     .version = Some(manifest.version);
                 WalkPackage::Live { path: path.clone() }
             }
-            PathKind::Captured => WalkPackage::Captured {
-                origin: ResolvedOrigin::Path(path.clone()),
-                version: manifest.version,
-                usages,
-            },
+            PathKind::Captured => {
+                let tree = match read_included_tree(&workspace.join(path), limits.json) {
+                    Ok(tree) => tree,
+                    Err(error) => {
+                        return Err(ResolveError::UnavailableOrigin {
+                            root: root.to_owned(),
+                            iri,
+                            via: path_to(&reached_from),
+                            source: Some(error),
+                        });
+                    }
+                };
+                WalkPackage::Captured {
+                    origin: ResolvedOrigin::Path(path.clone()),
+                    version: manifest.version,
+                    usages,
+                    digest: tree.digest,
+                }
+            }
         };
+        reached_from.insert(iri.clone(), from);
         insert_package(&mut packages, iri, package, root, limits.max_packages)?;
     }
 
@@ -1140,12 +1221,14 @@ fn closure_of(sources: &SourcesFile, root: &str, walk: &Walk) -> Result<Closure,
                 origin,
                 version,
                 usages,
+                digest,
             } => {
                 let usages = check(iri, &[UsedBy::Package(iri.clone())], usages)?;
                 Package::Captured {
                     origin: origin.clone(),
                     version: version.clone(),
                     usages,
+                    digest: digest.clone(),
                 }
             }
             WalkPackage::Provided {
@@ -1731,16 +1814,19 @@ fn same_package(a: &Package, b: &Package) -> bool {
                 origin: a_origin,
                 version: a_version,
                 usages: a_usages,
+                digest: a_digest,
             },
             Package::Captured {
                 origin: b_origin,
                 version: b_version,
                 usages: b_usages,
+                digest: b_digest,
             },
         ) => {
             a_origin == b_origin
                 && a_version == b_version
                 && requested(a_usages) == requested(b_usages)
+                && a_digest == b_digest
         }
         (Package::Provided { .. }, Package::Provided { .. }) => a == b,
         _ => false,

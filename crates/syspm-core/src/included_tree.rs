@@ -218,6 +218,9 @@ pub struct IncludedTree {
     pub warnings: Vec<PathWarning>,
     /// The `included-tree-v1` digest of the members.
     pub digest: ContentDigest,
+    /// The file on disk for each member, in member order. [`crate::capture`] copies from these.
+    /// Equality compares them too, so the same tree read from two places isn't equal.
+    pub(crate) files: Vec<PathBuf>,
 }
 
 /// An entry that selection excluded. The walk stops there, so nothing below it is listed.
@@ -466,7 +469,9 @@ pub fn read_included_tree(
     };
 
     let mut members = Vec::with_capacity(member_paths.members.len());
+    let mut files = Vec::with_capacity(member_paths.members.len());
     for MemberPath { path, source } in member_paths.members {
+        files.push(candidates[source].file.clone());
         let sha256 = hash_file(&candidates[source].file)?;
         members.push(Member { path, sha256 });
     }
@@ -476,6 +481,7 @@ pub fn read_included_tree(
         excluded,
         warnings: member_paths.warnings,
         digest,
+        files,
     })
 }
 

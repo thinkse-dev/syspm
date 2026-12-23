@@ -11,9 +11,9 @@ use std::error::Error;
 use std::fs;
 use std::io;
 use syspm_core::{
-    Binding, BindingOrigin, ContentDigest, GitCommit, GitRef, GitRequest, InvalidDocument,
-    JsonLimits, Lock, LockedClosure, LockedPackage, Override, PathKind, ProviderSetSelection,
-    ResolvedOrigin, Tree, Usage, UsageResult, UsedBy, read_lock, read_lock_file, write_lock,
+    Binding, BindingOrigin, Closure, ContentDigest, GitCommit, GitRef, GitRequest, InvalidDocument,
+    JsonLimits, Lock, Package, PathKind, ProviderSetSelection, ResolvedOrigin, Tree, Usage,
+    UsageResult, read_lock, read_lock_file, write_lock,
 };
 
 // ---- the vectors
@@ -193,7 +193,7 @@ fn digest(sha256: &str) -> ContentDigest {
 
 #[test]
 fn the_minimal_lock_has_one_closure_with_only_its_root_tree() {
-    let closure = LockedClosure {
+    let closure = Closure {
         trees: BTreeMap::from([(
             ".".to_owned(),
             Tree {
@@ -207,10 +207,8 @@ fn the_minimal_lock_has_one_closure_with_only_its_root_tree() {
         provider_set: None,
     };
     assert_eq!(
-        read(valid_text("minimal").as_bytes()).unwrap(),
-        Lock {
-            closures: BTreeMap::from([(".".to_owned(), closure)]),
-        }
+        *read(valid_text("minimal").as_bytes()).unwrap().closures(),
+        BTreeMap::from([(".".to_owned(), closure)])
     );
 }
 
@@ -222,7 +220,7 @@ fn a_live_a_captured_and_a_provided_package_are_read() {
     const UNITS: &str = "https://example.invalid/syspm-experiment/units-library.kpar";
     const UPSTREAM: &str = "https://example.invalid/upstream.git";
     let satisfied = |resource| usage(resource, "0.1.0", UsageResult::Satisfied);
-    let closure = LockedClosure {
+    let closure = Closure {
         trees: BTreeMap::from([
             (
                 ".".to_owned(),
@@ -242,13 +240,13 @@ fn a_live_a_captured_and_a_provided_package_are_read() {
         packages: BTreeMap::from([
             (
                 COMPONENT.to_owned(),
-                LockedPackage::Live {
+                Package::Live {
                     path: "libs/component-library".to_owned(),
                 },
             ),
             (
                 GAUGE.to_owned(),
-                LockedPackage::Captured {
+                Package::Captured {
                     origin: ResolvedOrigin::Git(GitCommit {
                         url: UPSTREAM.to_owned(),
                         subdirectory: "libs/gauge-library".to_owned(),
@@ -263,7 +261,7 @@ fn a_live_a_captured_and_a_provided_package_are_read() {
             ),
             (
                 UNITS.to_owned(),
-                LockedPackage::Provided {
+                Package::Provided {
                     origin: ResolvedOrigin::Path("vendor/units-library".to_owned()),
                     version: "0.1.0".to_owned(),
                     digest: digest(
@@ -296,10 +294,10 @@ fn a_live_a_captured_and_a_provided_package_are_read() {
         }),
     };
     assert_eq!(
-        read(valid_text("provider-set").as_bytes()).unwrap(),
-        Lock {
-            closures: BTreeMap::from([(".".to_owned(), closure)]),
-        }
+        *read(valid_text("provider-set").as_bytes())
+            .unwrap()
+            .closures(),
+        BTreeMap::from([(".".to_owned(), closure)])
     );
 }
 
@@ -319,7 +317,7 @@ fn an_absent_constraint_and_an_empty_one_are_different_usages() {
         ]),
     );
     let constraints = |lock: &Lock| -> Vec<Option<String>> {
-        lock.closures["."].trees["."]
+        lock.closures()["."].trees["."]
             .usages
             .iter()
             .filter(|usage| usage.resource == COMPONENT)
@@ -1168,151 +1166,92 @@ fn a_package_from_a_binding_is_not_compared_with_one_from_a_provider_set() {
 // ---- writing
 
 #[test]
-fn usages_bindings_and_overrides_are_written_in_order() {
-    // lock.md section 9. Usages sort by resource, then constraint, with an absent constraint
-    // before "". Overrides sort by `usedBy`, then `iri`. The lock needn't be consistent to be
-    // written, so it has no packages.
+fn overrides_usages_and_bindings_are_written_in_order() {
+    // lock.md section 9: overrides sort by `usedBy`, then `iri`. No valid vector has more than one
+    // override, so this lock has three, all applied, read in reverse order. Root `.` overrides its
+    // usages of A and C, and the live package B overrides its usage of A. Its usages and bindings
+    // are reversed too.
     const A: &str = "https://example.invalid/a.kpar";
     const B: &str = "https://example.invalid/b.kpar";
     const C: &str = "https://example.invalid/c.kpar";
-    let override_for = |used_by: UsedBy, iri: &str| Override {
-        used_by,
-        iri: iri.to_owned(),
-        constraint: "1.0.0".to_owned(),
-        accept: "2.0.0".to_owned(),
-        reason: "Tested together.".to_owned(),
-    };
-    let root = Tree {
-        usages: vec![
-            usage(B, "0.1.0", UsageResult::Satisfied),
-            usage(A, "1.0.0", UsageResult::Overridden),
-            Usage {
-                resource: A.to_owned(),
-                version_constraint: None,
-                result: UsageResult::Unconstrained,
+    let overridden =
+        |iri: &str| json!({"resource": iri, "versionConstraint": "1.0.0", "result": "overridden"});
+    let captured = |path: &str| {
+        json!({
+            "kind": "captured",
+            "source": "binding",
+            "origin": {"path": path},
+            "version": "2.0.0",
+            "digest": {
+                "format": "included-tree-v1",
+                "policy": "default-v1",
+                "algorithm": "sha256",
+                "value": "0".repeat(64),
             },
-            usage(A, "", UsageResult::Unsupported),
-        ],
-        version: None,
+            "usages": [],
+        })
     };
-    let library = Tree {
-        usages: vec![],
-        version: Some("0.1.0".to_owned()),
+    let override_for = |used_by: &str, iri: &str| {
+        json!({
+            "usedBy": used_by,
+            "iri": iri,
+            "constraint": "1.0.0",
+            "accept": "2.0.0",
+            "reason": "Tested together.",
+        })
     };
-    let closure = LockedClosure {
-        trees: BTreeMap::from([(".".to_owned(), root), ("libs/b".to_owned(), library)]),
-        packages: BTreeMap::new(),
-        bindings: vec![
-            Binding {
-                iri: B.to_owned(),
-                origin: BindingOrigin::Path {
-                    path: "libs/b".to_owned(),
-                    kind: PathKind::Live,
+    let document = json!({
+        "format": "project-lock-v1",
+        "closures": {
+            ".": {
+                "trees": {
+                    ".": {
+                        "usages": [
+                            overridden(C),
+                            overridden(A),
+                            {"resource": B, "result": "unconstrained"},
+                        ],
+                    },
+                    "libs/b": {"usages": [overridden(A)], "version": "0.1.0"},
                 },
+                "packages": {
+                    A: captured("vendor/a"),
+                    B: {"kind": "live", "source": "binding", "origin": {"path": "libs/b"}},
+                    C: captured("vendor/c"),
+                },
+                "bindings": [
+                    {"iri": C, "kind": "captured", "origin": {"path": "vendor/c"}},
+                    {"iri": B, "kind": "live", "origin": {"path": "libs/b"}},
+                    {"iri": A, "kind": "captured", "origin": {"path": "vendor/a"}},
+                ],
+                "overrides": [override_for(B, A), override_for(".", C), override_for(".", A)],
+                "providerSet": null,
             },
-            Binding {
-                iri: A.to_owned(),
-                origin: BindingOrigin::Git(GitRequest {
-                    url: "https://example.invalid/a.git".to_owned(),
-                    subdirectory: ".".to_owned(),
-                    git_ref: GitRef::Tag("v1".to_owned()),
-                }),
-            },
-        ],
-        overrides: vec![
-            override_for(UsedBy::Package(B.to_owned()), A),
-            override_for(UsedBy::Root(".".to_owned()), C),
-            override_for(UsedBy::Root(".".to_owned()), A),
-        ],
-        provider_set: None,
+        },
+    });
+    let lock = read(serde_json::to_string_pretty(&document).unwrap().as_bytes()).unwrap();
+
+    let written: Value = serde_json::from_str(&write_lock(&lock)).unwrap();
+    let closure = &written["closures"]["."];
+    let texts = |array: &Value, field: &str| -> Vec<String> {
+        array
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item[field].as_str().unwrap().to_owned())
+            .collect()
     };
-    let lock = Lock {
-        closures: BTreeMap::from([(".".to_owned(), closure)]),
-    };
+    let overrides: Vec<(String, String)> = texts(&closure["overrides"], "usedBy")
+        .into_iter()
+        .zip(texts(&closure["overrides"], "iri"))
+        .collect();
+    let expected = [(".", A), (".", C), (B, A)].map(|(u, i)| (u.to_owned(), i.to_owned()));
+    assert_eq!(overrides, expected);
     assert_eq!(
-        write_lock(&lock),
-        r#"{
-  "closures": {
-    ".": {
-      "bindings": [
-        {
-          "iri": "https://example.invalid/a.kpar",
-          "origin": {
-            "git": {
-              "subdirectory": ".",
-              "tag": "v1",
-              "url": "https://example.invalid/a.git"
-            }
-          }
-        },
-        {
-          "iri": "https://example.invalid/b.kpar",
-          "kind": "live",
-          "origin": {
-            "path": "libs/b"
-          }
-        }
-      ],
-      "overrides": [
-        {
-          "accept": "2.0.0",
-          "constraint": "1.0.0",
-          "iri": "https://example.invalid/a.kpar",
-          "reason": "Tested together.",
-          "usedBy": "."
-        },
-        {
-          "accept": "2.0.0",
-          "constraint": "1.0.0",
-          "iri": "https://example.invalid/c.kpar",
-          "reason": "Tested together.",
-          "usedBy": "."
-        },
-        {
-          "accept": "2.0.0",
-          "constraint": "1.0.0",
-          "iri": "https://example.invalid/a.kpar",
-          "reason": "Tested together.",
-          "usedBy": "https://example.invalid/b.kpar"
-        }
-      ],
-      "packages": {},
-      "providerSet": null,
-      "trees": {
-        ".": {
-          "usages": [
-            {
-              "resource": "https://example.invalid/a.kpar",
-              "result": "unconstrained"
-            },
-            {
-              "resource": "https://example.invalid/a.kpar",
-              "result": "unsupported",
-              "versionConstraint": ""
-            },
-            {
-              "resource": "https://example.invalid/a.kpar",
-              "result": "overridden",
-              "versionConstraint": "1.0.0"
-            },
-            {
-              "resource": "https://example.invalid/b.kpar",
-              "result": "satisfied",
-              "versionConstraint": "0.1.0"
-            }
-          ]
-        },
-        "libs/b": {
-          "usages": [],
-          "version": "0.1.0"
-        }
-      }
-    }
-  },
-  "format": "project-lock-v1"
-}
-"#
+        texts(&closure["trees"]["."]["usages"], "resource"),
+        [A, B, C]
     );
+    assert_eq!(texts(&closure["bindings"], "iri"), [A, B, C]);
 }
 
 // ---- reading from a file

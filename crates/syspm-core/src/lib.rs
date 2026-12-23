@@ -9,8 +9,9 @@
 //! packages differ between closures. It holds every JSON file it reads to the limits in
 //! docs/specs/safety.md section 6, and resolution never follows a path through a symbolic link.
 //! For a package directory, it finds the files in its included tree, checks their paths and
-//! entries, and computes the tree's content digest. It reads and checks a lock,
-//! `.project-lock.json`, and writes a lock's fixed text.
+//! entries, and computes the tree's content digest. It builds a lock from a resolution, reads and
+//! checks a lock, `.project-lock.json`, and writes a lock's fixed text. It also captures a
+//! package's included tree into a local object store and verifies stored objects.
 //!
 //! It doesn't build a lock from a resolution or write one to disk yet, and it can't fetch Git or
 //! archive origins or read KPAR archives.
@@ -25,6 +26,7 @@ mod report;
 mod resolve;
 mod shared_formats;
 mod sources;
+mod store;
 mod validate;
 
 pub use constraint::is_exact_constraint;
@@ -41,7 +43,7 @@ pub use interchange::{
     ReadManifestError, ReadMetadataError, read_manifest, read_metadata,
 };
 
-pub use lock::{Lock, LockedClosure, LockedPackage, read_lock, read_lock_file, write_lock};
+pub use lock::{Lock, read_lock, read_lock_file, write_lock};
 pub use report::{MetadataStatus, ProjectReport, inspect_project};
 pub use resolve::{
     Choice, Closure, Cycle, Difference, Package, Resolution, ResolveError, ResolveLimits, Tree,
@@ -58,4 +60,5 @@ pub use sources::{
     SourcesFile, UsedBy, read_provider_set, read_provider_set_file, read_sources,
     read_sources_file,
 };
+pub use store::{ObjectState, StoreError, capture, verify_object};
 pub use validate::{Diagnostic, Rule, Severity, validate_manifest, validate_metadata};

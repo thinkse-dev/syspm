@@ -2389,6 +2389,50 @@
         ]
       },
       "expected": "unused-override"
+    },
+    {
+      "name": "captured-tree-error",
+      "shows": "sources.md section 6: a captured path binding whose included tree breaks included-tree.md (a member path with a backslash, P3) has no digest, so it can't be captured",
+      "before": {
+        "tree": {
+          "vendor/units-library/model/Units\\Notes.sysml": "// Notes on UnitsLib.\n"
+        }
+      },
+      "expected": "unavailable-origin"
+    },
+    {
+      "name": "provider-set-content-tree-error",
+      "shows": "sources.md section 6: a provided project whose included tree breaks included-tree.md (a member path with a backslash, P3). The entry declares the digest the content would have without the check",
+      "before": {
+        "tree": {
+          "vendor/units-library/model/Units\\Notes.sysml": "// Notes on UnitsLib.\n",
+          "providers/units-set.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set providing units-library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"df5a6bf81a68efb87c8d984a4d1c6dbe3029486b7d63f27adab3f1f4b873913a\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/units-library.kpar\",\n      \"origin\": {\n        \"path\": \"vendor/units-library\"\n      },\n      \"version\": \"0.1.0\"\n    }\n  ]\n}\n"
+        },
+        "provider_set": {
+          "path": "providers/units-set.provider-set.json",
+          "sha256": "b4b1a54be01552bf60302d9aa27f4f8bdf0749c35510877e5bd39b2d99028a4b"
+        },
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": "provider-set-content-unavailable"
     }
   ]
 }

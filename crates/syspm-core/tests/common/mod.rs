@@ -3,8 +3,9 @@
 // Each test file is its own crate and only uses some of these.
 #![allow(dead_code)]
 
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -62,9 +63,149 @@ fn read_json(path: &Path) -> serde_json::Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+// ---- vector files that describe workspaces
+//
+// A file in a workspace state may be given as `{"json": ..}`. The vectors' digests expect it
+// written as JavaScript's `JSON.stringify(value, null, 2)` writes it, with keys in the order the
+// vector gives them. `serde_json::Value` sorts keys, and the bytes go into captured packages'
+// digests. So these files are read again, keeping key order, to record the text to write.
+
+/// A JSON value that keeps object keys in the order of its text.
+enum Ordered {
+    Scalar(Value),
+    Array(Vec<Ordered>),
+    Object(Vec<(String, Ordered)>),
+}
+
+impl<'de> Deserialize<'de> for Ordered {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(OrderedVisitor)
+    }
+}
+
+/// Builds an [`Ordered`] value as `serde_json` reads the text.
+struct OrderedVisitor;
+
+impl<'de> Visitor<'de> for OrderedVisitor {
+    type Value = Ordered;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Ordered, E> {
+        Ok(Ordered::Scalar(Value::from(value)))
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Ordered, E> {
+        Ok(Ordered::Scalar(Value::from(value)))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Ordered, E> {
+        Ok(Ordered::Scalar(Value::from(value)))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<Ordered, E> {
+        Ok(Ordered::Scalar(Value::from(value)))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Ordered, E> {
+        Ok(Ordered::Scalar(Value::from(value)))
+    }
+
+    fn visit_unit<E>(self) -> Result<Ordered, E> {
+        Ok(Ordered::Scalar(Value::Null))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Ordered, A::Error> {
+        let mut items = Vec::new();
+        while let Some(item) = seq.next_element()? {
+            items.push(item);
+        }
+        Ok(Ordered::Array(items))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Ordered, A::Error> {
+        let mut entries = Vec::new();
+        while let Some(entry) = map.next_entry()? {
+            entries.push(entry);
+        }
+        Ok(Ordered::Object(entries))
+    }
+}
+
+impl Ordered {
+    /// Writes the value as `JSON.stringify(value, null, 2)` does, at `indent` spaces.
+    fn write_pretty(&self, indent: usize, out: &mut String) {
+        let pad = |out: &mut String, width: usize| out.extend(std::iter::repeat_n(' ', width));
+        match self {
+            Self::Scalar(value) => out.push_str(&value.to_string()),
+            Self::Array(items) if items.is_empty() => out.push_str("[]"),
+            Self::Object(entries) if entries.is_empty() => out.push_str("{}"),
+            Self::Array(items) => {
+                out.push_str("[\n");
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(",\n");
+                    }
+                    pad(out, indent + 2);
+                    item.write_pretty(indent + 2, out);
+                }
+                out.push('\n');
+                pad(out, indent);
+                out.push(']');
+            }
+            Self::Object(entries) => {
+                out.push_str("{\n");
+                for (i, (key, value)) in entries.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(",\n");
+                    }
+                    pad(out, indent + 2);
+                    out.push_str(&Value::from(key.as_str()).to_string());
+                    out.push_str(": ");
+                    value.write_pretty(indent + 2, out);
+                }
+                out.push('\n');
+                pad(out, indent);
+                out.push('}');
+            }
+        }
+    }
+
+    /// The value as `serde_json` holds it. Each file given as `{"json": ..}` also gets
+    /// `"as_written"`, the text to write for it, which [`file_bytes`] uses.
+    fn to_value(&self) -> Value {
+        match self {
+            Self::Scalar(value) => value.clone(),
+            Self::Array(items) => Value::Array(items.iter().map(Self::to_value).collect()),
+            Self::Object(entries) => {
+                if let [(key, json @ Self::Object(_))] = entries.as_slice()
+                    && key == "json"
+                {
+                    let mut text = String::new();
+                    json.write_pretty(0, &mut text);
+                    text.push('\n');
+                    return serde_json::json!({"json": json.to_value(), "as_written": text});
+                }
+                let entries = entries.iter().map(|(k, v)| (k.clone(), v.to_value()));
+                Value::Object(entries.collect())
+            }
+        }
+    }
+}
+
+/// The vector file `name` in tests/fixtures/, with the text to write for each `{"json": ..}`
+/// file.
+pub fn read_vectors(name: &str) -> Value {
+    let text = fs::read_to_string(fixture(name)).unwrap();
+    let ordered: Ordered = serde_json::from_str(&text).unwrap();
+    ordered.to_value()
+}
+
 /// The `resolution` group of tests/fixtures/lock/cases.json.
 fn resolution_cases() -> Vec<serde_json::Value> {
-    let cases = read_json(&fixture("lock/cases.json"));
+    let cases = read_vectors("lock/cases.json");
     cases["resolution"].as_array().unwrap().clone()
 }
 
@@ -89,7 +230,7 @@ pub fn resolution_case(name: &str) -> (serde_json::Value, String) {
 
 /// The base state of tests/fixtures/freshness/cases.json, which every resolution case edits.
 pub fn freshness_base() -> serde_json::Value {
-    read_json(&fixture("freshness/cases.json"))["base"].clone()
+    read_vectors("freshness/cases.json")["base"].clone()
 }
 
 /// Applies `edits` to `state`. `tree` and `objects` are merged, and `null` removes a file or an
@@ -133,9 +274,13 @@ fn apply_files(files: &mut serde_json::Value, edits: &serde_json::Value) {
 /// The bytes of a file in a state. `{"json": ..}` is written with a two-space indent and a final
 /// newline, `{"hex": ..}` gives exact bytes, and anything else is text.
 ///
-/// `serde_json` sorts object keys, so a file written from `json` may not keep the fixture's key
-/// order. No vector hashes those files, so that doesn't matter.
+/// A file read by [`read_vectors`] is written with its keys in the vector's order, since the
+/// bytes of a captured package's files go into its digest. A file a test builds itself has its
+/// keys sorted.
 fn file_bytes(file: &serde_json::Value) -> Vec<u8> {
+    if let Some(text) = file.get("as_written").and_then(Value::as_str) {
+        return text.as_bytes().to_vec();
+    }
     match file.get("json") {
         Some(json) => pretty(json).into_bytes(),
         None => document_bytes(file),

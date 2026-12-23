@@ -9,8 +9,9 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use syspm_core::{
-    Binding, BindingOrigin, Choice, Closure, Difference, Override, Package, PathKind, Resolution,
-    ResolveError, ResolveLimits, ResolvedOrigin, Usage, UsageResult, resolve,
+    Binding, BindingOrigin, Choice, Closure, Difference, JsonLimits, Lock, Override, Package,
+    PathKind, Resolution, ResolveError, ResolveLimits, ResolvedOrigin, Usage, UsageResult,
+    read_lock, resolve, write_lock,
 };
 
 /// Every case in the vector file, in file order.
@@ -37,7 +38,7 @@ fn resolve_case(case: &Value) -> Result<Resolution, ResolveError> {
 /// Every closure of `resolution`, keyed by root, as the vector file writes it.
 fn closures_json(resolution: &Resolution) -> Value {
     let closures: Map<String, Value> = resolution
-        .closures
+        .closures()
         .iter()
         .map(|(root, closure)| (root.clone(), closure_json(closure)))
         .collect();
@@ -109,7 +110,8 @@ fn result_name(result: UsageResult) -> &'static str {
     }
 }
 
-/// A package. A captured package from a binding has no digest yet, so none is written.
+/// A package. The resolution vectors don't record a captured package's digest, so none is
+/// written. The lock vectors check digests, byte for byte.
 fn package_json(package: &Package) -> Value {
     match package {
         Package::Live { path } => {
@@ -119,6 +121,7 @@ fn package_json(package: &Package) -> Value {
             origin,
             version,
             usages,
+            digest: _,
         } => json!({
             "kind": "captured",
             "origin": origin_json(origin),
@@ -286,7 +289,7 @@ fn every_vector_resolves_as_expected() {
             Ok(resolution) => assert_eq!(
                 json!({
                     "closures": closures_json(&resolution),
-                    "differences": differences_json(&resolution.differences),
+                    "differences": differences_json(resolution.differences()),
                 }),
                 *expected,
                 "case {}",
@@ -303,6 +306,28 @@ fn every_vector_resolves_as_expected() {
     }
 }
 
+/// The lock built from each resolution that succeeds, including those with differences between
+/// closures, is one `read_lock` accepts, and writing it again gives the same text.
+/// The locks themselves can differ in order: `resolve` keeps each manifest's order of usages, and
+/// the written lock sorts them (lock.md section 9).
+#[test]
+fn every_resolved_vector_gives_a_lock_that_reads_back() {
+    let mut built = 0;
+    for case in cases() {
+        let Ok(resolution) = resolve_case(&case) else {
+            continue;
+        };
+        let lock = Lock::from(resolution);
+        let text = write_lock(&lock);
+        match read_lock(text.as_bytes(), JsonLimits::default()) {
+            Ok(read) => assert_eq!(write_lock(&read), text, "case {}", name(&case)),
+            Err(error) => panic!("case {}: {error:#}\n{text}", name(&case)),
+        }
+        built += 1;
+    }
+    assert!(built > 0, "no vector resolved");
+}
+
 /// Guards the file itself: names are unique, and each case expects closures and differences, or a
 /// code. A code that Diagnostics covers comes with its detail, and no other code has one.
 #[test]
@@ -315,7 +340,8 @@ fn every_vector_has_a_unique_name_and_one_expectation() {
             name(&case)
         );
         let expected = case["expected"].as_object().unwrap();
-        let keys: Vec<&str> = expected.keys().map(String::as_str).collect();
+        let mut keys: Vec<&str> = expected.keys().map(String::as_str).collect();
+        keys.sort_unstable();
         let wanted: &[&str] = match expected.get("error").and_then(Value::as_str) {
             None => &["closures", "differences"],
             Some(code) if CODES_WITH_DETAIL.contains(&code) => &["detail", "error"],

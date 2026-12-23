@@ -11,6 +11,23 @@ const A: &str = "https://example.invalid/a";
 const B: &str = "https://example.invalid/b";
 const C: &str = "https://example.invalid/c";
 
+/// The `included-tree-v1` digest of a package at `dir`/`path` whose only member is its
+/// `.project.json`. It is worked out from the manifest format (included-tree.md section 5), not
+/// by reading the tree.
+fn manifest_only_digest(dir: &Path, path: &str) -> ContentDigest {
+    use crate::included_tree::{Member, tree_digest};
+    use sha2::{Digest, Sha256};
+    let bytes = fs::read(dir.join(path).join(".project.json")).unwrap();
+    let sha256 = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    tree_digest(&[Member {
+        path: ".project.json".to_owned(),
+        sha256,
+    }])
+}
+
 /// Writes a `.project.json` at `dir`/`path` with `version` and `usages`. Each usage is a resource
 /// and an optional constraint.
 fn project(dir: &Path, path: &str, version: &str, usages: &[(&str, Option<&str>)]) {
@@ -108,6 +125,7 @@ fn records_the_root_tree_and_each_live_and_captured_package() {
                 origin: ResolvedOrigin::Path("vendor/b".to_owned()),
                 version: "2.0.0".to_owned(),
                 usages: vec![],
+                digest: manifest_only_digest(dir.path(), "vendor/b"),
             },
         ),
     ]);

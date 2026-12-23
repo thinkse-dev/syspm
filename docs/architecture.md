@@ -132,16 +132,18 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   whole records. `write_lock` gives a lock's fixed text (lock.md section 9),
   with its arrays sorted whatever order they are held in. It uses `write_json`,
   which writes any document in the fixed form of shared-formats.md section 7.
-  Nothing builds a lock from a resolution or writes one to disk yet.
+  A `Lock` comes only from `read_lock` or from a `Resolution` (`Lock::from`),
+  so `write_lock` never writes a lock that `read_lock` would refuse. Nothing
+  writes a lock to disk yet.
 - Resolves every listed root of a workspace into one closure per root
   (`resolve`), following [specs/sources.md](specs/sources.md) section 6. A
   closure holds the trees and packages the root reaches, each usage's result
   under exact constraints, and the bindings, overrides and provider set it
-  used. Only local path bindings are walked. Git and archive origins fail with
-  `unavailable-origin` until fetching exists, and provider-set entries are
-  checked by version until content digests are computed. Package cycles,
-  unused overrides and unused root bindings are refused. No lock is built from
-  the result yet.
+  used. Only local path bindings are walked, and each captured one records
+  the `included-tree-v1` digest of its content. Git and archive origins fail
+  with `unavailable-origin` until fetching exists, and provider-set entries
+  are checked by digest and version. Package cycles, unused overrides and
+  unused root bindings are refused.
 - Treats a package cycle as a cycle of usages between packages. Resolution
   reads only the usages in each `.project.json`, never model files, so imports
   between model files, cyclic or not, never make one.
@@ -174,7 +176,21 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   digest. A tree with any error has no members, and every error is reported.
   The steps are also public: `check_member_paths` for section 3, and
   `tree_manifest` and `tree_digest` for section 5. Git trees and ZIP archives
-  are not read yet. Nothing stores a tree or writes a digest into a lock yet.
+  are not read yet.
+- `capture` copies a package's included tree into the object store, and
+  `verify_object` reports a stored object as verified, missing, changed or
+  invalid. Each object is a directory, `<store>/sha256/<hex>/`, that holds the
+  members at their canonical paths. A capture checks that the source has the
+  digest, copies the members into a staging directory in `sha256/` (each file
+  created new, mode `0644` on Unix), reads the copy again, and renames it into
+  place only if it has the digest ([specs/safety.md](specs/safety.md) sections
+  3, 5 and 9). An existing object is verified and never replaced, and one that
+  changed is `object-content-changed` ([specs/modes.md](specs/modes.md)
+  section 7). If another run's object appears first, that object is verified
+  instead. `sha256/` and each object are refused if they are links
+  (`managed-path-is-link`). The store directory itself isn't checked, because
+  on macOS every temporary directory is under the link `/var`. Nothing calls
+  `capture` yet. When an operation captures is decided with sync.
 - Uses **Unicode 18.0.0** for NFC, case folding and unassigned code points, as
   [specs/included-tree.md](specs/included-tree.md) section 3 requires an
   implementation to document. The data comes from `unicode-normalization`
@@ -239,7 +255,7 @@ Future work is expected to separate:
 | CLI user interaction                               | `syspm-cli`                                     |
 | Interchange metadata and future KPAR handling      | `syspm-core`                                    |
 | Package source resolution and version constraints  | `syspm-core` (`resolve`), path bindings for now |
-| Integrity verification and content-addressed cache | Future store component                          |
+| Integrity verification and content-addressed cache | `syspm-core` (`capture`), local objects for now |
 | Task scheduling, caching and affected work         | External tools                                  |
 | SysML semantic analysis and validation             | External modeling tools                         |
 | Model repository and search                        | Separate future registry project                |
