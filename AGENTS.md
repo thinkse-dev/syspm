@@ -35,9 +35,9 @@ validation findings; `install` and `update` are stubs that exit 1. The plan is i
   tool-neutral formats
   ([docs/specs/shared-formats.md](docs/specs/shared-formats.md)).
   `syspm-core` reads the sources file, resolves path bindings, builds a lock
-  from the result, reads, checks and writes the text of a lock, and captures
-  package content into a local object store, but no command uses any of them
-  yet.
+  from the result, reads, checks and writes the text of a lock, checks a
+  lock's freshness, and captures and verifies package content in a local
+  object store, but no command uses any of them yet.
   Nothing reads `syspm.toml` yet.
 - Package identity is the usage IRI, versions are opaque strings, and only
   exact version constraints are supported

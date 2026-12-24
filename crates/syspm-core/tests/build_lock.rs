@@ -1,6 +1,6 @@
 //! Builds locks from workspaces and compares them, byte for byte, with the expected locks in
 //! tests/fixtures/lock/ (docs/specs/lock.md section 10): the 7 valid locks with `built_from`, and
-//! the lock of each of the 45 freshness cases.
+//! the lock of each of the 50 freshness cases.
 //!
 //! The harness binds each Git package to a captured path copy of its stored content, since Git
 //! can't be read yet. The copy has the same digest and version. Before comparing, the test puts
@@ -150,6 +150,6 @@ fn each_freshness_lock_is_built_byte_for_byte() {
         failures.extend(compare(name, &patched(&base, &before), &file));
         built += 1;
     }
-    assert_eq!(built, 45, "tests/fixtures/lock/README.md counts 45");
+    assert_eq!(built, 50, "tests/fixtures/lock/README.md counts 50");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

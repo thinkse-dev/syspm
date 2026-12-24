@@ -191,6 +191,27 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   (`managed-path-is-link`). The store directory itself isn't checked, because
   on macOS every temporary directory is under the link `/var`. Nothing calls
   `capture` yet. When an operation captures is decided with sync.
+- `check_freshness` checks a lock against the workspace
+  ([specs/freshness.md](specs/freshness.md) sections 3, 4 and 6). It doesn't
+  run `resolve`. It recomputes each closure's inputs from the current sources
+  file and the manifests of the roots and live packages, never reads captured
+  content, and contacts no network. Each listed root is fresh, missing, or
+  stale with the changes that explain it. Changes that belong to no closure
+  (`root-removed`, `unrecorded-override`, `unrecorded-root-binding`) are
+  reported for the lock as a whole. The first input that can't be read is an
+  error, with the code `resolve` gives the same failure. With no lock, every
+  root is missing.
+- `verify_captured` verifies each captured and provided package of a lock
+  ([specs/freshness.md](specs/freshness.md) section 5). The stored object is
+  verified, changed (with whether its version changed too), missing or
+  invalid. A path source is unchanged, changed, missing or invalid. Git and
+  archive origins are immutable and never read again. An object or source that
+  several closures share is read once, unless they record different digests
+  for it. It never changes the lock.
+- `labels` gives the `mutable` labels of
+  [specs/freshness.md](specs/freshness.md) section 8 from the sources file,
+  for each listed root and each live binding. `local-substitution` labels wait
+  for machine-local settings.
 - Uses **Unicode 18.0.0** for NFC, case folding and unassigned code points, as
   [specs/included-tree.md](specs/included-tree.md) section 3 requires an
   implementation to document. The data comes from `unicode-normalization`
@@ -250,15 +271,15 @@ Future work is expected to separate:
 5. **Store and cache:** integrity-verified, content-addressed package storage.
 6. **Archives:** KPAR reading and writing.
 
-| Area                                               | Owner                                           |
-| -------------------------------------------------- | ----------------------------------------------- |
-| CLI user interaction                               | `syspm-cli`                                     |
-| Interchange metadata and future KPAR handling      | `syspm-core`                                    |
-| Package source resolution and version constraints  | `syspm-core` (`resolve`), path bindings for now |
-| Integrity verification and content-addressed cache | `syspm-core` (`capture`), local objects for now |
-| Task scheduling, caching and affected work         | External tools                                  |
-| SysML semantic analysis and validation             | External modeling tools                         |
-| Model repository and search                        | Separate future registry project                |
+| Area                                               | Owner                                                              |
+| -------------------------------------------------- | ------------------------------------------------------------------ |
+| CLI user interaction                               | `syspm-cli`                                                        |
+| Interchange metadata and future KPAR handling      | `syspm-core`                                                       |
+| Package source resolution and version constraints  | `syspm-core` (`resolve`), path bindings for now                    |
+| Integrity verification and content-addressed cache | `syspm-core` (`capture`, `verify_captured`), local objects for now |
+| Task scheduling, caching and affected work         | External tools                                                     |
+| SysML semantic analysis and validation             | External modeling tools                                            |
+| Model repository and search                        | Separate future registry project                                   |
 
 These may become modules of `syspm-core` or separate crates; that decision is
 deferred until there is code to split.

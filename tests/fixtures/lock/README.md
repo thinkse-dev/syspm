@@ -12,7 +12,7 @@ expected error was written by hand.
 | `invalid`    | A valid lock with patch operations, raw `text`, or `hex`, and every expected error as `[code, RFC 6901 pointer]` | 62 |
 | `resolution` | Edits to the freshness base state that must not produce a lock, with the expected code | 22 |
 
-`freshness-locks/` holds the lock for the `before` state of each of the 45
+`freshness-locks/` holds the lock for the `before` state of each of the 50
 [freshness cases](../freshness/). An implementation's builder must produce
 each byte for byte, and the freshness cases must give the same results with
 their recorded inputs read from these locks.

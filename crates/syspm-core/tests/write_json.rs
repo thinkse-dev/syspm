@@ -106,7 +106,7 @@ fn rewrites_every_lock_vector_byte_for_byte() {
     assert_eq!(assert_files_are_fixed_text(&fixture("lock/valid")), 9);
     assert_eq!(
         assert_files_are_fixed_text(&fixture("lock/freshness-locks")),
-        45
+        50
     );
 }
 

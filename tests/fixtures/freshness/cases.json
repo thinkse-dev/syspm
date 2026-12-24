@@ -2159,6 +2159,241 @@
           "mutable https://example.invalid/syspm-experiment/component-library.kpar"
         ]
       }
+    },
+    {
+      "name": "binding-added",
+      "shows": "freshness.md sections 3 and 6: the root uses a package from its provider set, and a workspace binding is added for the same IRI. The provided package's IRI must still have no binding, so this is binding-added. The provided package is captured content, so it is verified too.",
+      "before": {
+        "tree": {
+          "stdlib/extra-library/.project.json": {
+            "json": {
+              "name": "extra-library",
+              "version": "1.0.0",
+              "description": "Experiment fixture: a package the provider set gives",
+              "usage": []
+            }
+          },
+          "stdlib/extra-library/model/ExtraLib.sysml": "package ExtraLib;\n",
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/extra-library.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "providers/example-set-c.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example set providing extra-library\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"56e3bded17a7553e801764b4d5157ee8978a27c844a91d49a57f05db4ba85651\"\n      },\n      \"iri\": \"https://example.invalid/syspm-experiment/extra-library.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/extra-library\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n"
+        },
+        "provider_set": {
+          "path": "providers/example-set-c.provider-set.json",
+          "sha256": "32e01dd6861f7d3592ea9b5ce6bce2f9ac1138bd2445852a24124236bf757794"
+        }
+      },
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/extra-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "stdlib/extra-library"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-added",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/extra-library.kpar"
+          }
+        ],
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            },
+            "https://example.invalid/syspm-experiment/extra-library.kpar": {
+              "object": "verified",
+              "origin": "source-unchanged"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "binding-removed",
+      "shows": "freshness.md sections 3 and 6: the binding a closure recorded for an IRI is gone, and nothing binds it now. The package's other inputs are not compared again.",
+      "after": {
+        "bindings": [
+          {
+            "iri": "https://example.invalid/syspm-experiment/component-library.kpar",
+            "kind": "live",
+            "origin": {
+              "path": "libs/component-library"
+            }
+          },
+          {
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "origin": {
+              "git": {
+                "url": "https://example.invalid/upstream.git",
+                "subdirectory": "libs/gauge-library",
+                "tag": "v0.1.0"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "binding-removed",
+            "root": ".",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar"
+          }
+        ]
+      }
+    },
+    {
+      "name": "override-removed",
+      "shows": "freshness.md section 3: an override the closure recorded is deleted from the sources file. It is override-removed, named by its usedBy, even though the usage it applied to is unchanged.",
+      "before": {
+        "tree": {
+          ".project.json": {
+            "json": {
+              "name": "vehicle-model",
+              "version": "0.1.0",
+              "description": "Root model using component-library (live) and gauge-library (captured from Git)",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/component-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.0.9"
+                }
+              ]
+            }
+          }
+        },
+        "overrides": [
+          {
+            "usedBy": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+            "constraint": "0.0.9",
+            "accept": "0.1.0",
+            "reason": "0.0.9 was never published"
+          }
+        ]
+      },
+      "after": {
+        "overrides": []
+      },
+      "expected": {
+        "freshness": "stale",
+        "changes": [
+          {
+            "kind": "override-removed",
+            "root": ".",
+            "package": ".",
+            "iri": "https://example.invalid/syspm-experiment/gauge-library.kpar"
+          }
+        ]
+      }
+    },
+    {
+      "name": "object-tree-error",
+      "shows": "freshness.md section 5: the stored object gains a member whose path breaks included-tree.md (a backslash), so it has no digest. The object is invalid; its source still gives the recorded digest.",
+      "after": {
+        "objects": {
+          "https://example.invalid/syspm-experiment/units-library.kpar": {
+            "model/Units\\Notes.sysml": "package UnitsNotes;\n"
+          }
+        }
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "invalid",
+              "origin": "source-unchanged"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "source-tree-error",
+      "shows": "freshness.md section 5: the captured path source gains a member whose path breaks included-tree.md, so it gives no digest. The source is source-invalid; the stored object is still verified. Freshness does not read captured sources, so the lock stays fresh.",
+      "after": {
+        "tree": {
+          "vendor/units-library/model/Units\\Notes.sysml": "package UnitsNotes;\n"
+        }
+      },
+      "expected": {
+        "verification": {
+          ".": {
+            "https://example.invalid/syspm-experiment/units-library.kpar": {
+              "object": "verified",
+              "origin": "source-invalid"
+            },
+            "https://example.invalid/syspm-experiment/gauge-library.kpar": {
+              "object": "verified",
+              "origin": "immutable"
+            }
+          }
+        }
+      }
     }
   ]
 }

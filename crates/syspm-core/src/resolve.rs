@@ -33,7 +33,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 /// The name of the sources file in a workspace (docs/specs/sources.md section 1).
-const SOURCES_FILE: &str = ".project-sources.json";
+pub(crate) const SOURCES_FILE: &str = ".project-sources.json";
 
 /// The provisional default for `maxPackages` (docs/specs/safety.md section 6).
 const DEFAULT_MAX_PACKAGES: usize = 10_000;
@@ -773,7 +773,7 @@ fn check_entries(
 
 /// The provider-set selection that applies to `root`. A root's own entry in `rootProviderSets`
 /// wins, even when it is `null`. Otherwise the workspace's selection applies.
-fn effective_selection<'a>(
+pub(crate) fn effective_selection<'a>(
     sources: &'a SourcesFile,
     root: &str,
 ) -> Option<&'a ProviderSetSelection> {
@@ -802,7 +802,10 @@ fn provider_set_for<'a>(
 
 /// The effective binding of each IRI for `root`. A root binding replaces the workspace binding
 /// for the same IRI.
-fn effective_bindings<'a>(sources: &'a SourcesFile, root: &str) -> BTreeMap<&'a str, &'a Binding> {
+pub(crate) fn effective_bindings<'a>(
+    sources: &'a SourcesFile,
+    root: &str,
+) -> BTreeMap<&'a str, &'a Binding> {
     let mut bindings: BTreeMap<&str, &Binding> = sources
         .bindings
         .iter()
@@ -861,11 +864,11 @@ fn check_ambiguity(
 
 /// A usage as written in its manifest, before step 6 gives it a result.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct DeclaredUsage {
+pub(crate) struct DeclaredUsage {
     /// The IRI of the used project.
-    resource: String,
+    pub(crate) resource: String,
     /// The constraint as written, if any.
-    version_constraint: Option<String>,
+    pub(crate) version_constraint: Option<String>,
 }
 
 /// Everything the walk from one root reached.
@@ -1088,7 +1091,7 @@ fn walk(
 
 /// The usages in `manifest`, in order, with exact duplicates removed, since a usage list is a set
 /// (lock.md section 5). The same resource with two different constraints counts as two usages.
-fn declared_usages(manifest: &ProjectManifest) -> Vec<DeclaredUsage> {
+pub(crate) fn declared_usages(manifest: &ProjectManifest) -> Vec<DeclaredUsage> {
     let mut out = Vec::new();
     for usage in &manifest.usage {
         let declared = DeclaredUsage {
@@ -1125,7 +1128,7 @@ fn insert_package(
 
 /// The project manifest in `dir`, or `None` if there is no project there (no manifest, or one
 /// that isn't a regular file). Any other failure is returned as an error.
-fn read_project(
+pub(crate) fn read_project(
     dir: &Path,
     limits: JsonLimits,
 ) -> Result<Option<ProjectManifest>, ReadManifestError> {
@@ -1151,22 +1154,32 @@ fn check_no_link(workspace: &Path, path: &str) -> Result<(), ResolveError> {
     if path == "." {
         return Ok(());
     }
+    if let Some(prefix) = first_link(workspace, path) {
+        return Err(ResolveError::PathThroughLink {
+            path: path.to_owned(),
+            link: prefix.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// The beginning of `path`, a workspace path as written, up to and including its first segment
+/// that is a symbolic link, or `None` if no segment is. A missing segment, or any other I/O error,
+/// ends the search with `None`.
+pub(crate) fn first_link(workspace: &Path, path: &str) -> Option<String> {
     let mut end = 0;
     for segment in path.split('/') {
         end += segment.len();
         let prefix = &path[..end];
         match fs::symlink_metadata(workspace.join(prefix)) {
             Ok(metadata) if metadata.is_symlink() => {
-                return Err(ResolveError::PathThroughLink {
-                    path: path.to_owned(),
-                    link: prefix.to_owned(),
-                });
+                return Some(prefix.to_string());
             }
             Ok(_) => end += 1, // past the `/`
-            Err(_) => return Ok(()),
+            Err(_) => return None,
         }
     }
-    Ok(())
+    None
 }
 
 // ---- Step 6, results (lock.md sections 5 and 6)
