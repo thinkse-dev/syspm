@@ -121,7 +121,7 @@ fn every_freshness_lock_is_read_and_rewritten_byte_for_byte() {
             count += 1;
         }
     }
-    assert_eq!(count, 45);
+    assert_eq!(count, 50);
 }
 
 #[test]

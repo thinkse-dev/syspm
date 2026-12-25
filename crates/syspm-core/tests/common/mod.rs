@@ -277,7 +277,7 @@ fn apply_files(files: &mut serde_json::Value, edits: &serde_json::Value) {
 /// A file read by [`read_vectors`] is written with its keys in the vector's order, since the
 /// bytes of a captured package's files go into its digest. A file a test builds itself has its
 /// keys sorted.
-fn file_bytes(file: &serde_json::Value) -> Vec<u8> {
+pub fn file_bytes(file: &serde_json::Value) -> Vec<u8> {
     if let Some(text) = file.get("as_written").and_then(Value::as_str) {
         return text.as_bytes().to_vec();
     }
@@ -323,6 +323,19 @@ fn without_git(binding: &serde_json::Value, objects: &serde_json::Value) -> serd
 /// Each stored object is written at its [`object_directory`], and each Git binding with a stored
 /// object becomes a captured path binding to it (see [`without_git`]).
 pub fn write_workspace(state: &serde_json::Value, dir: &Path) {
+    write_state(state, dir, true);
+}
+
+/// Writes the workspace for `state` into `dir` as the state gives it: its `tree` and a sources
+/// file, with every binding as written and no stored objects. Freshness reads Git bindings
+/// without obtaining them, so they need no rewrite.
+pub fn write_workspace_as_written(state: &serde_json::Value, dir: &Path) {
+    write_state(state, dir, false);
+}
+
+/// Writes the workspace for `state` into `dir`. With `without_git_bindings`, it also writes the
+/// stored objects and rewrites Git bindings, as [`write_workspace`] describes.
+fn write_state(state: &serde_json::Value, dir: &Path, without_git_bindings: bool) {
     let write_files = |base: &Path, files: &serde_json::Value| {
         for (path, file) in files.as_object().unwrap() {
             let full = base.join(path);
@@ -335,8 +348,10 @@ pub fn write_workspace(state: &serde_json::Value, dir: &Path) {
         .get("objects")
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
-    for (iri, files) in objects.as_object().unwrap() {
-        write_files(&dir.join(object_directory(iri)), files);
+    if without_git_bindings {
+        for (iri, files) in objects.as_object().unwrap() {
+            write_files(&dir.join(object_directory(iri)), files);
+        }
     }
     let or_empty = |name: &str| {
         state
@@ -349,7 +364,13 @@ pub fn write_workspace(state: &serde_json::Value, dir: &Path) {
         let bindings = bindings.as_array().unwrap().iter();
         serde_json::Value::from(
             bindings
-                .map(|b| without_git(b, &objects))
+                .map(|b| {
+                    if without_git_bindings {
+                        without_git(b, &objects)
+                    } else {
+                        b.clone()
+                    }
+                })
                 .collect::<Vec<_>>(),
         )
     };

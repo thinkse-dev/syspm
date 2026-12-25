@@ -4,7 +4,7 @@ Test vectors for [docs/specs/freshness.md](../../../docs/specs/freshness.md):
 when a lock is fresh, and what verifying a captured package
 reports. Every expected result was written by hand.
 
-`cases.json` holds a shared `base` workspace and 45 cases. Its `_comment`
+`cases.json` holds a shared `base` workspace and 50 cases. Its `_comment`
 describes the case format.
 
 - **`base`** describes a workspace: its files (`tree`), roots, bindings,
@@ -35,5 +35,11 @@ Notes:
   have two roots: changes in one closure only, root bindings and root
   selections (added, removed, equal, holding a root), different packages for
   one IRI, overrides recorded in one closure, and the workspace check.
-- **Not yet covered:** the change kinds `binding-added`, `binding-removed`
-  and `override-removed`, and a stored object with a tree error.
+- **Every change kind and verification result has a case,** including a
+  provider-set package (`binding-added`, which also verifies it) and a tree
+  error in a stored object and in a captured path source.
+- **What the tests check.** `crates/syspm-core/tests/freshness.rs` checks the
+  freshness, changes and errors of every case, `verify_captured.rs` the
+  verification results, and `labels.rs` the labels. The `local-substitution`
+  label isn't checked yet: machine-local settings don't exist, so that case's
+  freshness and verification are checked, and its `mutable` labels.

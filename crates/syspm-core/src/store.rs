@@ -242,7 +242,7 @@ fn objects_path(store: &Path) -> PathBuf {
 
 /// The object for `digest`. A SHA-256 that isn't 64 lowercase hex digits is refused before
 /// it becomes part of a path.
-fn object_path(store: &Path, digest: &ContentDigest) -> Result<PathBuf, StoreError> {
+pub(crate) fn object_path(store: &Path, digest: &ContentDigest) -> Result<PathBuf, StoreError> {
     check_sha256(&digest.sha256).map_err(|_| StoreError::InvalidDigest {
         sha256: digest.sha256.clone(),
     })?;

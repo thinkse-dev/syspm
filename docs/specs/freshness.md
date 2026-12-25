@@ -76,16 +76,17 @@ Each captured package gets two results.
 | `verified`        | Its digest, recomputed under the recorded format and policy, equals the recorded value.                                                                                         |
 | `content-changed` | It differs. This is an integrity failure. It is reported with `version: unchanged` when its `.project.json` still has the recorded version: content changed, version unchanged. |
 | `missing`         | There is no object.                                                                                                                                                             |
-| Tree error        | The object breaks [included-tree.md](included-tree.md), so it has no digest.                                                                                                    |
+| `invalid`         | The object breaks [included-tree.md](included-tree.md), so it has no digest. It is reported with the tree errors.                                                               |
 
 **Origin:**
 
-| Result             | When                                                                                                                        |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `source-unchanged` | A path origin still gives the recorded digest. A missing object can be captured again from it.                              |
-| `source-changed`   | A path origin now gives a different digest. The stored object is still good, and a refresh is available.                    |
-| `source-missing`   | A path origin no longer holds a package.                                                                                    |
-| `immutable`        | A Git commit or an archive. It is not read again; a moved tag or branch has no effect, because the recorded commit is used. |
+| Result             | When                                                                                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source-unchanged` | A path origin still gives the recorded digest. A missing object can be captured again from it.                                                                                                    |
+| `source-changed`   | A path origin now gives a different digest. The stored object is still good, and a refresh is available.                                                                                          |
+| `source-missing`   | A path origin no longer holds a package.                                                                                                                                                          |
+| `source-invalid`   | A path origin holds a package that breaks [included-tree.md](included-tree.md), so it gives no digest. It is reported with the tree errors, and a missing object can't be captured again from it. |
+| `immutable`        | A Git commit or an archive. It is not read again; a moved tag or branch has no effect, because the recorded commit is used.                                                                       |
 
 - **Verification never rewrites the lock.** Only an explicit refresh accepts new content, after showing the old and new digest, version and origin.
 - **Restoring on another machine.** A captured path package can be restored only from its stored object, from a bundle, or from a source that still gives the recorded digest. It is never captured again silently.

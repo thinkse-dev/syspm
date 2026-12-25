@@ -18,6 +18,7 @@
 
 mod constraint;
 mod discover;
+mod freshness;
 mod included_tree;
 mod init;
 mod interchange;
@@ -32,6 +33,10 @@ mod validate;
 pub use constraint::is_exact_constraint;
 pub use discover::{
     DiscoverError, ModelFileScan, find_project_root, list_model_files, scan_model_files,
+};
+pub use freshness::{
+    Change, Freshness, FreshnessError, ObjectResult, OriginResult, RootFreshness, Verification,
+    VerifyError, check_freshness, labels, verify_captured,
 };
 pub use included_tree::{
     Excluded, IncludedTree, IncludedTreeError, Member, MemberPath, MemberPaths, PathWarning,
