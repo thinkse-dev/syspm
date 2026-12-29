@@ -8,78 +8,10 @@
 
 mod common;
 
-use common::{fixture, freshness_base, object_directory, patched, read_vectors, write_workspace};
+use common::{fixture, freshness_base, patched, put_git_back, read_vectors, write_workspace};
 use serde_json::{Value, json};
 use std::fs;
 use syspm_core::{JsonLimits, Lock, ResolveLimits, read_lock, resolve, write_lock};
-
-/// The effective binding of `iri` in `root`'s closure (sources.md section 2): the root binding,
-/// without its `root`, or else the workspace binding.
-fn effective_binding(state: &Value, root: &str, iri: &str) -> Option<Value> {
-    let find = |key: &str| {
-        state
-            .get(key)?
-            .as_array()?
-            .iter()
-            .find(|b| b["iri"] == iri && b.get("root").is_none_or(|r| r == root))
-            .cloned()
-    };
-    let mut binding = find("root_bindings").or_else(|| find("bindings"))?;
-    binding.as_object_mut().unwrap().remove("root");
-    Some(binding)
-}
-
-/// Undoes the harness's Git rewrite in one closure of a built lock. Each package whose effective
-/// binding in `state` is Git gets back its Git origin, with the commit its tag or branch points to
-/// in the state's `network`, and the closure gets back the binding as written.
-fn put_git_back(state: &Value, root: &str, closure: &mut Value) {
-    let iris: Vec<String> = closure["packages"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .cloned()
-        .collect();
-    for iri in iris {
-        let Some(binding) = effective_binding(state, root, &iri) else {
-            continue;
-        };
-        let Some(git) = binding["origin"].get("git") else {
-            continue;
-        };
-        let commit = if let Some(commit) = git.get("commit") {
-            commit.clone()
-        } else if let Some(tag) = git.get("tag").and_then(Value::as_str) {
-            state["network"]["tags"][tag].clone()
-        } else if let Some(branch) = git.get("branch").and_then(Value::as_str) {
-            state["network"]["branches"][branch].clone()
-        } else {
-            panic!("the Git binding of {iri} names no revision");
-        };
-        assert!(
-            commit.is_string(),
-            "no commit for {iri} in the state's network"
-        );
-
-        let package = &mut closure["packages"][iri.as_str()];
-        assert_eq!(
-            package["origin"],
-            json!({"path": object_directory(&iri)}),
-            "{iri} in {root} doesn't come from the harness's copy"
-        );
-        package["origin"] = json!({"git": {
-            "url": git["url"],
-            "subdirectory": git["subdirectory"],
-            "commit": commit,
-        }});
-        let recorded = closure["bindings"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|b| b["iri"] == iri.as_str())
-            .unwrap_or_else(|| panic!("no binding recorded for {iri} in {root}"));
-        *recorded = binding.clone();
-    }
-}
 
 /// The lock built from `state`, with each Git binding put back, in the fixed text. Reading the
 /// result back checks it is still a valid lock, and writing it again gives the fixed text.

@@ -106,7 +106,16 @@ fn records_the_root_tree_and_each_live_and_captured_package() {
     ];
     let sources = sources(dir.path(), &["."], &bindings, &[]);
 
-    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
+    let walk = walk(
+        dir.path(),
+        &sources,
+        None,
+        ".",
+        &Pins::new(),
+        false,
+        ResolveLimits::default(),
+    )
+    .unwrap();
 
     let expected_trees = map(vec![
         (".", tree(vec![declared(A, Some("1.0.0"))], None)),
@@ -151,6 +160,8 @@ fn a_root_that_is_also_a_live_package_is_one_tree_with_a_version() {
         &sources,
         None,
         "libs/a",
+        &Pins::new(),
+        false,
         ResolveLimits::default(),
     )
     .unwrap();
@@ -184,7 +195,16 @@ fn identical_usages_are_kept_once_in_first_order() {
     ];
     let sources = sources(dir.path(), &["."], &bindings, &[]);
 
-    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
+    let walk = walk(
+        dir.path(),
+        &sources,
+        None,
+        ".",
+        &Pins::new(),
+        false,
+        ResolveLimits::default(),
+    )
+    .unwrap();
 
     let expected = vec![
         declared(A, Some("1.0.0")),
@@ -223,6 +243,8 @@ fn a_provided_package_is_its_entry_and_its_usages_are_not_followed() {
         &sources,
         Some(&set),
         ".",
+        &Pins::new(),
+        false,
         ResolveLimits::default(),
     )
     .unwrap();
@@ -255,7 +277,16 @@ fn a_package_reached_twice_is_recorded_once() {
     ];
     let sources = sources(dir.path(), &["."], &bindings, &[]);
 
-    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
+    let walk = walk(
+        dir.path(),
+        &sources,
+        None,
+        ".",
+        &Pins::new(),
+        false,
+        ResolveLimits::default(),
+    )
+    .unwrap();
 
     assert_eq!(walk.packages.keys().collect::<Vec<_>>(), [A, B, C]);
     assert_eq!(walk.trees.keys().collect::<Vec<_>>(), [".", "libs/c"]);
@@ -274,12 +305,23 @@ fn a_root_binding_replaces_the_workspace_binding_in_its_root_only() {
     let root_bindings = [path_binding(A, "vendor/a", "captured", Some("."))];
     let sources = sources(dir.path(), &[".", "other"], &bindings, &root_bindings);
 
-    let in_root = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
+    let in_root = walk(
+        dir.path(),
+        &sources,
+        None,
+        ".",
+        &Pins::new(),
+        false,
+        ResolveLimits::default(),
+    )
+    .unwrap();
     let elsewhere = walk(
         dir.path(),
         &sources,
         None,
         "other",
+        &Pins::new(),
+        false,
         ResolveLimits::default(),
     )
     .unwrap();
@@ -310,7 +352,16 @@ fn every_root_binding_of_the_root_applies() {
     ];
     let sources = sources(dir.path(), &["."], &[], &root_bindings);
 
-    let walk = walk(dir.path(), &sources, None, ".", ResolveLimits::default()).unwrap();
+    let walk = walk(
+        dir.path(),
+        &sources,
+        None,
+        ".",
+        &Pins::new(),
+        false,
+        ResolveLimits::default(),
+    )
+    .unwrap();
 
     assert_eq!(walk.packages.keys().collect::<Vec<_>>(), [A, B]);
 }
@@ -433,4 +484,457 @@ fn depths_count_the_packages_between_the_root_and_each_package() {
     let depths = depths(&reached_from);
     assert_eq!(depths[names[0].as_str()], 0);
     assert_eq!(depths[names[99_999].as_str()], 99_999);
+}
+
+// ---- Resolving by a plan (modes.md section 5)
+
+/// A root `app`, listed next to `.` in the plan tests.
+const APP: &str = "app";
+
+/// A Git binding of `iri`, asking for tag `v1` of a test repository.
+fn git_binding(iri: &str) -> Value {
+    json!({"iri": iri, "origin": {"git": {
+        "url": "https://example.invalid/upstream.git", "tag": "v1", "subdirectory": "a",
+    }}})
+}
+
+/// Writes a sources file at `dir` with `fields` over an empty one that lists only `.`.
+fn write_sources(dir: &Path, fields: &Value) {
+    let mut file = json!({
+        "format": "project-sources-v1",
+        "roots": ["."],
+        "bindings": [],
+        "rootBindings": [],
+        "overrides": [],
+        "providerSet": null,
+        "rootProviderSets": [],
+    });
+    for (name, value) in fields.as_object().unwrap() {
+        file[name] = value.clone();
+    }
+    fs::write(dir.join(SOURCES_FILE), file.to_string()).unwrap();
+}
+
+/// The lock of resolving `dir` from scratch.
+fn lock_of(dir: &Path) -> Lock {
+    Lock::from(resolve(dir, ResolveLimits::default()).unwrap())
+}
+
+/// Resolves `dir` by `plan` with the default limits.
+fn by_plan(dir: &Path, plan: &Plan) -> Result<(Resolution, Vec<Read>), ResolveError> {
+    resolve_with(dir, ResolveLimits::default(), plan)
+}
+
+/// A plan that resolves the listed `roots`, or every listed root, against `kept`.
+fn plan<'a>(kept: Option<&'a Lock>, roots: Option<&'a [String]>) -> Plan<'a> {
+    Plan {
+        roots,
+        kept,
+        ..Plan::default()
+    }
+}
+
+/// The captured package `iri` in the closure of `root`, as its version and the resources of its
+/// usages.
+fn captured_in(resolution: &Resolution, root: &str, iri: &str) -> (String, Vec<String>) {
+    match &resolution.closures[root].packages[iri] {
+        Package::Captured {
+            version, usages, ..
+        } => (
+            version.clone(),
+            usages.iter().map(|u| u.resource.clone()).collect(),
+        ),
+        other => panic!("{iri} isn't captured in {root}: {other:?}"),
+    }
+}
+
+/// The IRIs and paths of `read`.
+fn read_paths(read: &[Read]) -> Vec<(&str, &str)> {
+    read.iter()
+        .map(|r| (r.iri.as_str(), r.path.as_str()))
+        .collect()
+}
+
+/// Root `.` uses A, captured at `vendor/a` at version 1.0.0, which uses B, live at `libs/b`.
+fn captured_a_using_b(dir: &Path) {
+    project(dir, ".", "0.1.0", &[(A, None)]);
+    project(dir, "vendor/a", "1.0.0", &[(B, None)]);
+    project(dir, "libs/b", "1.0.0", &[]);
+    write_sources(
+        dir,
+        &json!({"bindings": [
+            path_binding(A, "vendor/a", "captured", None),
+            path_binding(B, "libs/b", "live", None),
+        ]}),
+    );
+}
+
+#[test]
+fn from_scratch_every_captured_path_package_read_is_listed_once_in_iri_order() {
+    // Both roots read B and A, so each is listed once.
+    let dir = TempDir::new().unwrap();
+    project(dir.path(), ".", "0.1.0", &[(B, None), (A, None)]);
+    project(dir.path(), APP, "0.1.0", &[(A, None), (B, None)]);
+    project(dir.path(), "vendor/a", "1.0.0", &[]);
+    project(dir.path(), "vendor/b", "1.0.0", &[]);
+    write_sources(
+        dir.path(),
+        &json!({"roots": [".", APP], "bindings": [
+            path_binding(B, "vendor/b", "captured", None),
+            path_binding(A, "vendor/a", "captured", None),
+        ]}),
+    );
+
+    let (resolution, read) = by_plan(dir.path(), &Plan::default()).unwrap();
+
+    assert_eq!(
+        resolution,
+        resolve(dir.path(), ResolveLimits::default()).unwrap()
+    );
+    assert_eq!(read_paths(&read), [(A, "vendor/a"), (B, "vendor/b")]);
+    assert_eq!(read[0].digest, manifest_only_digest(dir.path(), "vendor/a"));
+}
+
+#[test]
+fn a_pinned_package_keeps_its_recorded_usages_and_its_origin_is_not_read() {
+    let dir = TempDir::new().unwrap();
+    captured_a_using_b(dir.path());
+    let lock = lock_of(dir.path());
+    // A's source now declares another version and no usages. Pinned, A is still as recorded,
+    // and B is still reached through it.
+    project(dir.path(), "vendor/a", "2.0.0", &[]);
+
+    let (resolution, read) = by_plan(dir.path(), &plan(Some(&lock), None)).unwrap();
+
+    assert_eq!(
+        captured_in(&resolution, ".", A),
+        ("1.0.0".to_owned(), vec![B.to_owned()])
+    );
+    assert!(resolution.closures["."].packages.contains_key(B));
+    assert_eq!(resolution.closures, lock.closures().clone());
+    assert!(read.is_empty(), "{read:?}");
+}
+
+#[test]
+fn a_pinned_package_is_kept_even_when_its_source_is_gone() {
+    let dir = TempDir::new().unwrap();
+    captured_a_using_b(dir.path());
+    let lock = lock_of(dir.path());
+    fs::remove_dir_all(dir.path().join("vendor/a")).unwrap();
+
+    let (resolution, _) = by_plan(dir.path(), &plan(Some(&lock), None)).unwrap();
+
+    assert_eq!(resolution.closures, lock.closures().clone());
+}
+
+#[test]
+fn a_pinned_packages_usage_results_are_worked_out_again() {
+    // A records its usage of B with constraint 1.0.0, satisfied. B, live, is now 2.0.0, so the
+    // pinned usage no longer holds, and the resolution fails as it would from scratch.
+    let dir = TempDir::new().unwrap();
+    captured_a_using_b(dir.path());
+    project(dir.path(), "vendor/a", "1.0.0", &[(B, Some("1.0.0"))]);
+    let lock = lock_of(dir.path());
+    project(dir.path(), "libs/b", "2.0.0", &[]);
+
+    let error = by_plan(dir.path(), &plan(Some(&lock), None)).unwrap_err();
+
+    assert_eq!(error.code(), "version-mismatch");
+}
+
+#[test]
+fn a_changed_binding_is_not_pinned() {
+    let dir = TempDir::new().unwrap();
+    captured_a_using_b(dir.path());
+    let lock = lock_of(dir.path());
+    project(dir.path(), "vendor/a2", "2.0.0", &[]);
+    write_sources(
+        dir.path(),
+        &json!({"bindings": [
+            path_binding(A, "vendor/a2", "captured", None),
+            path_binding(B, "libs/b", "live", None),
+        ]}),
+    );
+
+    let (resolution, read) = by_plan(dir.path(), &plan(Some(&lock), None)).unwrap();
+
+    assert_eq!(
+        captured_in(&resolution, ".", A),
+        ("2.0.0".to_owned(), vec![])
+    );
+    assert!(!resolution.closures["."].packages.contains_key(B));
+    assert_eq!(read_paths(&read), [(A, "vendor/a2")]);
+}
+
+#[test]
+fn an_unpinned_iri_is_read_from_its_origin_again() {
+    let dir = TempDir::new().unwrap();
+    captured_a_using_b(dir.path());
+    let lock = lock_of(dir.path());
+    project(dir.path(), "vendor/a", "2.0.0", &[]);
+    let plan = Plan {
+        kept: Some(&lock),
+        unpinned: BTreeSet::from([A.to_owned()]),
+        ..Plan::default()
+    };
+
+    let (resolution, read) = by_plan(dir.path(), &plan).unwrap();
+
+    assert_eq!(
+        captured_in(&resolution, ".", A),
+        ("2.0.0".to_owned(), vec![])
+    );
+    assert_eq!(read_paths(&read), [(A, "vendor/a")]);
+}
+
+/// Resolves `dir`, set up by [`captured_a_using_b`], then makes A a Git binding in both the
+/// sources file and the lock, as if the lock had been resolved with Git. Returns that lock.
+fn lock_with_git_a(dir: &Path) -> Lock {
+    let text = crate::lock::write_lock(&lock_of(dir));
+    let mut document: Value = serde_json::from_str(&text).unwrap();
+    let closure = &mut document["closures"]["."];
+    for binding in closure["bindings"].as_array_mut().unwrap() {
+        if binding["iri"] == A {
+            *binding = git_binding(A);
+        }
+    }
+    closure["packages"][A]["origin"] = json!({"git": {
+        "url": "https://example.invalid/upstream.git",
+        "subdirectory": "a",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+    }});
+    write_sources(
+        dir,
+        &json!({"bindings": [git_binding(A), path_binding(B, "libs/b", "live", None)]}),
+    );
+    fs::remove_dir_all(dir.join("vendor/a")).unwrap();
+    crate::lock::read_lock(document.to_string().as_bytes(), JsonLimits::default()).unwrap()
+}
+
+#[test]
+fn a_pinned_git_package_resolves_without_git_online_and_offline() {
+    let dir = TempDir::new().unwrap();
+    captured_a_using_b(dir.path());
+    let lock = lock_with_git_a(dir.path());
+
+    for offline in [false, true] {
+        let plan = Plan {
+            kept: Some(&lock),
+            offline,
+            ..Plan::default()
+        };
+        let (resolution, read) = by_plan(dir.path(), &plan).unwrap();
+        assert_eq!(
+            resolution.closures,
+            lock.closures().clone(),
+            "offline: {offline}"
+        );
+        assert!(read.is_empty(), "offline: {offline}");
+    }
+}
+
+#[test]
+fn an_unpinned_git_binding_needs_the_network_offline_and_is_unavailable_online() {
+    let dir = TempDir::new().unwrap();
+    captured_a_using_b(dir.path());
+    let lock = lock_with_git_a(dir.path());
+    let unpinned = BTreeSet::from([A.to_owned()]);
+
+    for (kept, unpinned) in [(None, BTreeSet::new()), (Some(&lock), unpinned)] {
+        let offline = Plan {
+            kept,
+            unpinned: unpinned.clone(),
+            offline: true,
+            ..Plan::default()
+        };
+        match by_plan(dir.path(), &offline).unwrap_err() {
+            ResolveError::NetworkRequired { root, iri, via } => {
+                assert_eq!((root.as_str(), iri.as_str(), via), (".", A, vec![]));
+            }
+            other => panic!("not network-required: {other:?}"),
+        }
+        let online = Plan {
+            kept,
+            unpinned,
+            ..Plan::default()
+        };
+        let error = by_plan(dir.path(), &online).unwrap_err();
+        assert_eq!(error.code(), "unavailable-origin");
+    }
+}
+
+#[test]
+fn a_network_required_error_names_the_iri_the_root_and_the_way() {
+    let error = ResolveError::NetworkRequired {
+        root: ".".to_owned(),
+        iri: A.to_owned(),
+        via: vec![B.to_owned()],
+    };
+    assert_eq!(error.code(), "network-required");
+    assert_eq!(
+        error.to_string(),
+        format!("the content of {A}, reached from root . through {B}, needs the network")
+    );
+}
+
+/// Root `.` uses A, provided by a description at `sets/test.json` that the workspace selects,
+/// from `vendor/a`.
+fn provided_a(dir: &Path) {
+    use sha2::{Digest, Sha256};
+    project(dir, ".", "0.1.0", &[(A, None)]);
+    project(dir, "vendor/a", "1.0.0", &[]);
+    let digest = manifest_only_digest(dir, "vendor/a");
+    let description = json!({"format": "provider-set-v1", "name": "Test", "provides": [{
+        "iri": A,
+        "origin": {"path": "vendor/a"},
+        "version": "1.0.0",
+        "digest": {"algorithm": "sha256", "format": digest.format,
+                   "policy": digest.policy, "value": digest.sha256},
+    }]})
+    .to_string();
+    fs::create_dir_all(dir.join("sets")).unwrap();
+    fs::write(dir.join("sets/test.json"), &description).unwrap();
+    let sha256: String = Sha256::digest(description.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    write_sources(
+        dir,
+        &json!({"providerSet": {"path": "sets/test.json", "sha256": sha256}}),
+    );
+}
+
+#[test]
+fn a_kept_selections_entries_are_not_read_again() {
+    let dir = TempDir::new().unwrap();
+    provided_a(dir.path());
+    let lock = lock_of(dir.path());
+    // The entry's content no longer has its declared digest.
+    project(dir.path(), "vendor/a", "1.0.0", &[(B, None)]);
+
+    let error = by_plan(dir.path(), &Plan::default()).unwrap_err();
+    assert_eq!(error.code(), "provider-set-content-mismatch");
+    let (resolution, read) = by_plan(dir.path(), &plan(Some(&lock), None)).unwrap();
+    assert_eq!(resolution.closures, lock.closures().clone());
+    assert!(read.is_empty());
+}
+
+#[test]
+fn a_kept_selections_description_is_still_read_and_checked() {
+    let dir = TempDir::new().unwrap();
+    provided_a(dir.path());
+    let lock = lock_of(dir.path());
+    fs::write(dir.path().join("sets/test.json"), "{}").unwrap();
+
+    let error = by_plan(dir.path(), &plan(Some(&lock), None)).unwrap_err();
+
+    assert_eq!(error.code(), "provider-set-sha256-mismatch");
+}
+
+/// Roots `.` and `app`, live packages, each using A, captured at `vendor/a`.
+fn two_roots_using_a(dir: &Path) {
+    project(dir, ".", "0.1.0", &[(A, None)]);
+    project(dir, APP, "0.1.0", &[(A, None)]);
+    project(dir, "vendor/a", "1.0.0", &[]);
+    write_sources(
+        dir,
+        &json!({"roots": [".", APP], "bindings": [path_binding(A, "vendor/a", "captured", None)]}),
+    );
+}
+
+#[test]
+fn a_listed_root_that_is_not_selected_keeps_its_closure_unchanged() {
+    let dir = TempDir::new().unwrap();
+    two_roots_using_a(dir.path());
+    let lock = lock_of(dir.path());
+    // Both roots now use B too, but only `.` is resolved.
+    project(dir.path(), ".", "0.1.0", &[(A, None), (B, None)]);
+    project(dir.path(), APP, "0.1.0", &[(A, None), (B, None)]);
+    project(dir.path(), "libs/b", "1.0.0", &[]);
+    write_sources(
+        dir.path(),
+        &json!({"roots": [".", APP], "bindings": [
+            path_binding(A, "vendor/a", "captured", None),
+            path_binding(B, "libs/b", "live", None),
+        ]}),
+    );
+    let roots = [".".to_owned()];
+
+    let (resolution, _) = by_plan(dir.path(), &plan(Some(&lock), Some(&roots))).unwrap();
+
+    assert!(resolution.closures["."].packages.contains_key(B));
+    assert_eq!(resolution.closures[APP], lock.closures()[APP]);
+}
+
+#[test]
+fn without_a_kept_lock_only_the_selected_roots_have_closures() {
+    let dir = TempDir::new().unwrap();
+    two_roots_using_a(dir.path());
+    let roots = [APP.to_owned()];
+
+    let (resolution, _) = by_plan(dir.path(), &plan(None, Some(&roots))).unwrap();
+
+    assert_eq!(resolution.closures.keys().collect::<Vec<_>>(), [APP]);
+}
+
+#[test]
+fn a_root_no_longer_listed_loses_its_closure() {
+    let dir = TempDir::new().unwrap();
+    two_roots_using_a(dir.path());
+    let lock = lock_of(dir.path());
+    write_sources(
+        dir.path(),
+        &json!({"bindings": [path_binding(A, "vendor/a", "captured", None)]}),
+    );
+
+    let (resolution, _) = by_plan(dir.path(), &plan(Some(&lock), None)).unwrap();
+
+    assert_eq!(resolution.closures.keys().collect::<Vec<_>>(), ["."]);
+}
+
+#[test]
+fn an_override_used_only_by_a_kept_closure_is_used() {
+    // `app` requires A at 2.0.0 and an override accepts 1.0.0. Resolving `.` alone keeps `app`'s
+    // closure, which applies the override. Without it, the override is unused.
+    let dir = TempDir::new().unwrap();
+    project(dir.path(), ".", "0.1.0", &[(A, None)]);
+    project(dir.path(), APP, "0.1.0", &[(A, Some("2.0.0"))]);
+    project(dir.path(), "vendor/a", "1.0.0", &[]);
+    write_sources(
+        dir.path(),
+        &json!({
+            "roots": [".", APP],
+            "bindings": [path_binding(A, "vendor/a", "captured", None)],
+            "overrides": [{"usedBy": APP, "iri": A, "constraint": "2.0.0", "accept": "1.0.0",
+                           "reason": "Testing"}],
+        }),
+    );
+    let lock = lock_of(dir.path());
+    let roots = [".".to_owned()];
+
+    assert!(by_plan(dir.path(), &plan(Some(&lock), Some(&roots))).is_ok());
+    let error = by_plan(dir.path(), &plan(None, Some(&roots))).unwrap_err();
+    assert_eq!(error.code(), "unused-override");
+}
+
+#[test]
+fn only_the_selected_roots_root_bindings_are_checked() {
+    // `app` has a root binding for B, which it doesn't use.
+    let dir = TempDir::new().unwrap();
+    two_roots_using_a(dir.path());
+    project(dir.path(), "libs/b", "1.0.0", &[]);
+    write_sources(
+        dir.path(),
+        &json!({
+            "roots": [".", APP],
+            "bindings": [path_binding(A, "vendor/a", "captured", None)],
+            "rootBindings": [path_binding(B, "libs/b", "live", Some(APP))],
+        }),
+    );
+    let dot = [".".to_owned()];
+    let app = [APP.to_owned()];
+
+    assert!(by_plan(dir.path(), &plan(None, Some(&dot))).is_ok());
+    let error = by_plan(dir.path(), &plan(None, Some(&app))).unwrap_err();
+    assert_eq!(error.code(), "unused-root-binding");
 }

@@ -38,6 +38,25 @@ describes the case format.
 Notes:
 
 - **Each `shows` starts with the sections of modes.md** the case tests.
+- **What the tests check.** `crates/syspm-core/tests/modes.rs` runs every
+  case in all four modes, through `resolve_lock`, `use_lock`, `check_lock` and
+  `update_lock`, and checks the outcome, the effects `+lock` and `+store`, the
+  warnings, the preview, `recorded` and `unchanged`. 158 of the 176 pairs run.
+  The other 18 need Git content, a fetch or a local clone, and are skipped by
+  name until syspm reads Git: `missing-resolve` and `missing-use` (default),
+  `missing-resolve-local-commit` and `binding-changed-local-commit` (default,
+  offline), `binding-changed-resolve` and `invalid-lock-resolve` (default),
+  `object-missing-git-use` (default, locked), `object-missing-git-local-use`
+  (all four), and `update-all-moved-tag`, `update-nothing-changed`,
+  `update-shared-binding` and `update-held-root` (default). No pair that runs
+  uses the network, so `+net` is never checked. Without Git, the starting lock
+  is resolved with each Git binding bound to a captured copy of its content,
+  and the Git binding and origin are then put back.
+- **Five cases beyond these** are in `tests/modes.rs`, in the same format, for
+  what the runnable pairs don't show: two stale roots with one selected, a
+  resolve that writes the store, check with a stale root that isn't selected,
+  and update rewriting a closure that isn't selected, or leaving alone a root
+  that holds the package with a root binding.
 - **Not yet covered:** archive origins, a branch binding under update, a
   provider set that provides packages, a lock that is stale and also has a
   missing object, and the content of a local substitution.

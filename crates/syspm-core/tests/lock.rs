@@ -1,6 +1,7 @@
 //! Tests reading and writing the lock (docs/specs/lock.md) against tests/fixtures/lock/. They
 //! cover the valid locks byte for byte, the invalid vectors, the record, graph and closure rules
-//! beyond the vectors, the order of writing, and reading a lock from a file.
+//! beyond the vectors, the order of writing, reading a lock from a file, and reading and writing
+//! the lock file of a workspace.
 
 mod common;
 
@@ -12,8 +13,9 @@ use std::fs;
 use std::io;
 use syspm_core::{
     Binding, BindingOrigin, Closure, ContentDigest, GitCommit, GitRef, GitRequest, InvalidDocument,
-    JsonLimits, Lock, Package, PathKind, ProviderSetSelection, ResolvedOrigin, Tree, Usage,
-    UsageResult, read_lock, read_lock_file, write_lock,
+    JsonLimits, Lock, LockFile, LockFileError, Package, PathKind, ProviderSetSelection,
+    ResolvedOrigin, Tree, Usage, UsageResult, read_lock, read_lock_file, read_lock_in, write_lock,
+    write_lock_file,
 };
 
 // ---- the vectors
@@ -1328,4 +1330,347 @@ fn a_lock_of_exactly_max_json_bytes_is_read_and_one_byte_more_is_not() {
         file_errors(read_lock_file(&path, max_bytes(size - 1)), &path),
         sorted(&[("resource-limit:maxJsonBytes", "")])
     );
+}
+
+// ---- the lock file of a workspace
+//
+// `read_lock_in` gives the states of modes.md section 4. `write_lock_file` writes the lock
+// atomically and never through a link (safety.md section 3), and leaves an unchanged lock alone.
+
+/// The lock file of `workspace`.
+fn lock_path(workspace: &std::path::Path) -> std::path::PathBuf {
+    workspace.join(".project-lock.json")
+}
+
+/// Reads the lock file of `workspace` with the default limits.
+fn read_in(workspace: &std::path::Path) -> Result<LockFile, LockFileError> {
+    read_lock_in(workspace, JsonLimits::default())
+}
+
+/// Writes `lock` as the lock file of `workspace` with the default limits.
+fn write_in(workspace: &std::path::Path, lock: &Lock) -> Result<bool, LockFileError> {
+    write_lock_file(workspace, lock, JsonLimits::default())
+}
+
+/// The valid lock named `name`.
+fn valid_lock(name: &str) -> Lock {
+    read(valid_text(name).as_bytes()).unwrap()
+}
+
+/// The names of the entries of `dir`, sorted.
+fn entries(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_workspace_without_a_lock_file_has_an_absent_lock() {
+    let workspace = tempfile::tempdir().unwrap();
+    assert_eq!(read_in(workspace.path()).unwrap(), LockFile::Absent);
+}
+
+#[test]
+fn a_valid_lock_file_is_read_as_its_lock() {
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(lock_path(workspace.path()), valid_text("multi-root")).unwrap();
+    assert_eq!(
+        read_in(workspace.path()).unwrap(),
+        LockFile::Valid(valid_lock("multi-root"))
+    );
+}
+
+#[test]
+fn an_unknown_format_is_unsupported_not_invalid() {
+    let workspace = tempfile::tempdir().unwrap();
+    let text = patched_text(
+        "minimal",
+        &json!([{"op": "set", "path": ["format"], "value": "project-lock-v2"}]),
+    );
+    fs::write(lock_path(workspace.path()), &text).unwrap();
+    match read_in(workspace.path()).unwrap() {
+        LockFile::Unsupported(invalid) => {
+            assert_eq!(
+                errors::<()>(Err(invalid)),
+                sorted(&[("unsupported-format", "")])
+            );
+        }
+        other => panic!("not unsupported: {other:?}"),
+    }
+}
+
+#[test]
+fn a_lock_failing_validation_is_invalid() {
+    let workspace = tempfile::tempdir().unwrap();
+    let text = patched_text(
+        "minimal",
+        &json!([{"op": "set", "path": ["closures"], "value": {}}]),
+    );
+    fs::write(lock_path(workspace.path()), &text).unwrap();
+    match read_in(workspace.path()).unwrap() {
+        LockFile::Invalid(invalid) => {
+            assert_eq!(
+                errors::<()>(Err(invalid)),
+                sorted(&[("invalid-value", "/closures")])
+            );
+        }
+        other => panic!("not invalid: {other:?}"),
+    }
+}
+
+#[test]
+fn a_lock_file_that_is_not_json_is_invalid() {
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(lock_path(workspace.path()), "old\n").unwrap();
+    assert!(matches!(
+        read_in(workspace.path()).unwrap(),
+        LockFile::Invalid(_)
+    ));
+}
+
+#[test]
+fn a_directory_at_the_lock_path_is_an_io_error_that_names_it() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = lock_path(workspace.path());
+    fs::create_dir(&path).unwrap();
+    match read_in(workspace.path()) {
+        Err(LockFileError::Io { path: found, .. }) => assert_eq!(found, path),
+        other => panic!("not an I/O error: {other:?}"),
+    }
+}
+
+#[test]
+fn a_written_lock_is_read_back_as_the_same_lock() {
+    let workspace = tempfile::tempdir().unwrap();
+    let lock = valid_lock("multi-root");
+    assert!(write_in(workspace.path(), &lock).unwrap());
+    assert_eq!(
+        fs::read_to_string(lock_path(workspace.path())).unwrap(),
+        write_lock(&lock)
+    );
+    assert_eq!(read_in(workspace.path()).unwrap(), LockFile::Valid(lock));
+}
+
+#[test]
+fn writing_replaces_a_different_lock_and_leaves_no_temporary_file() {
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(lock_path(workspace.path()), valid_text("minimal")).unwrap();
+    let lock = valid_lock("multi-root");
+    assert!(write_in(workspace.path(), &lock).unwrap());
+    assert_eq!(
+        fs::read_to_string(lock_path(workspace.path())).unwrap(),
+        write_lock(&lock)
+    );
+    assert_eq!(entries(workspace.path()), [".project-lock.json"]);
+}
+
+#[test]
+fn writing_over_a_lock_file_that_is_not_json_replaces_it() {
+    // modes.md section 4: an invalid lock is replaced by the one resolved from scratch.
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(lock_path(workspace.path()), "old\n").unwrap();
+    let lock = valid_lock("minimal");
+    assert!(write_in(workspace.path(), &lock).unwrap());
+    assert_eq!(read_in(workspace.path()).unwrap(), LockFile::Valid(lock));
+}
+
+#[test]
+fn writing_the_text_already_there_writes_nothing() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = lock_path(workspace.path());
+    let lock = valid_lock("multi-root");
+    fs::write(&path, write_lock(&lock)).unwrap();
+    let before = fs::metadata(&path).unwrap();
+    assert!(!write_in(workspace.path(), &lock).unwrap());
+    let after = fs::metadata(&path).unwrap();
+    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+    #[cfg(unix)]
+    {
+        // A rename would put a new file there.
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(after.ino(), before.ino());
+    }
+    assert_eq!(entries(workspace.path()), [".project-lock.json"]);
+}
+
+#[test]
+fn the_same_lock_read_in_another_order_is_the_same_text() {
+    // Whether a write is needed depends on the fixed text, not on the order the lock was read in.
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(lock_path(workspace.path()), valid_text("multi-root")).unwrap();
+    let mut document = valid_document("multi-root");
+    assert!(reverse_arrays(&mut document) > 0);
+    let reversed = read(serde_json::to_string(&document).unwrap().as_bytes()).unwrap();
+    assert!(!write_in(workspace.path(), &reversed).unwrap());
+}
+
+#[test]
+fn a_directory_at_the_lock_path_is_not_replaced() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = lock_path(workspace.path());
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("keep.txt"), "keep\n").unwrap();
+    match write_in(workspace.path(), &valid_lock("minimal")) {
+        Err(LockFileError::Io { path: found, .. }) => assert_eq!(found, path),
+        other => panic!("not an I/O error: {other:?}"),
+    }
+    assert_eq!(fs::read_to_string(path.join("keep.txt")).unwrap(), "keep\n");
+    assert_eq!(entries(workspace.path()), [".project-lock.json"]);
+}
+
+#[cfg(unix)]
+mod lock_file_links {
+    use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn a_written_lock_can_be_read_by_everyone_and_run_by_no_one() {
+        let workspace = tempfile::tempdir().unwrap();
+        assert!(write_in(workspace.path(), &valid_lock("minimal")).unwrap());
+        let mode = fs::metadata(lock_path(workspace.path()))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o644);
+    }
+
+    #[test]
+    fn a_link_at_the_lock_path_is_read_as_an_io_error_not_followed() {
+        // safety.md defines managed-path-is-link for writes. A read refuses the link as a file
+        // that is not regular.
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("lock.json");
+        fs::write(&target, valid_text("minimal")).unwrap();
+        let path = lock_path(workspace.path());
+        symlink(&target, &path).unwrap();
+        match read_in(workspace.path()) {
+            Err(LockFileError::Io { path: found, .. }) => assert_eq!(found, path),
+            other => panic!("not an I/O error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_link_to_the_same_text_is_still_refused() {
+        // The link check comes before the comparison, so an unchanged lock behind a link is
+        // refused too.
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let lock = valid_lock("minimal");
+        let target = outside.path().join("lock.json");
+        fs::write(&target, write_lock(&lock)).unwrap();
+        let path = lock_path(workspace.path());
+        symlink(&target, &path).unwrap();
+        match write_in(workspace.path(), &lock) {
+            Err(LockFileError::ManagedPathIsLink { path: found }) => assert_eq!(found, path),
+            other => panic!("not managed-path-is-link: {other:?}"),
+        }
+    }
+
+    /// Everything below `dir`, keyed by its path relative to `dir`. A file maps to its bytes, a
+    /// link to its target, and a directory to nothing. Links are not followed.
+    fn snapshot(dir: &std::path::Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
+        let mut found = BTreeMap::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(current) = pending.pop() {
+            for entry in fs::read_dir(&current).unwrap() {
+                let path = entry.unwrap().path();
+                let kind = fs::symlink_metadata(&path).unwrap().file_type();
+                let contents = if kind.is_symlink() {
+                    fs::read_link(&path)
+                        .unwrap()
+                        .into_os_string()
+                        .into_encoded_bytes()
+                } else if kind.is_dir() {
+                    pending.push(path.clone());
+                    Vec::new()
+                } else {
+                    fs::read(&path).unwrap()
+                };
+                found.insert(path.strip_prefix(dir).unwrap().to_path_buf(), contents);
+            }
+        }
+        found
+    }
+
+    /// Writes each file of `files`, a path mapped to its text, below `base`. `null` is no files.
+    fn write_files(base: &std::path::Path, files: &Value) {
+        for (path, text) in files.as_object().into_iter().flatten() {
+            let path = base.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text.as_str().unwrap()).unwrap();
+        }
+    }
+
+    /// Builds the workspace of a lock-write `links` case and writes the minimal lock into it.
+    ///
+    /// Links to `outside:` point into a second temporary directory, which must be unchanged
+    /// afterwards. A case that succeeds leaves the written lock and no other new file. A refused
+    /// case leaves the workspace as it was.
+    fn run_write_case(case: &Value) {
+        let name = case["name"].as_str().unwrap();
+        assert_eq!(case["path"], ".project-lock.json", "{name}");
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        write_files(workspace.path(), &case["tree"]);
+        write_files(outside.path(), &case["outside"]);
+        for (link, target) in case["links"].as_object().into_iter().flatten() {
+            let target = match target.as_str().unwrap().split_once(':') {
+                Some(("outside", rest)) => outside.path().join(rest),
+                _ => panic!("{name}: unknown link target {target}"),
+            };
+            symlink(target, workspace.path().join(link)).unwrap();
+        }
+
+        let lock = valid_lock("minimal");
+        let before_outside = snapshot(outside.path());
+        let before = snapshot(workspace.path());
+        let result = write_in(workspace.path(), &lock);
+        assert_eq!(
+            snapshot(outside.path()),
+            before_outside,
+            "{name}: outside changed"
+        );
+        match case["expected"].as_str().unwrap() {
+            "ok" => {
+                assert!(result.unwrap(), "{name}");
+                let mut expected = before;
+                expected.insert(".project-lock.json".into(), write_lock(&lock).into_bytes());
+                assert_eq!(snapshot(workspace.path()), expected, "{name}");
+            }
+            "managed-path-is-link" => {
+                match result {
+                    Err(LockFileError::ManagedPathIsLink { path }) => {
+                        assert_eq!(path, lock_path(workspace.path()), "{name}");
+                    }
+                    other => panic!("{name}: not managed-path-is-link: {other:?}"),
+                }
+                assert_eq!(
+                    snapshot(workspace.path()),
+                    before,
+                    "{name}: workspace changed"
+                );
+            }
+            code => panic!("{name}: unknown expected code {code}"),
+        }
+    }
+
+    #[test]
+    fn every_write_case_of_the_safety_links_group() {
+        let text = fs::read_to_string(fixture("safety/cases.json")).unwrap();
+        let vectors: Value = serde_json::from_str(&text).unwrap();
+        let cases: Vec<&Value> = vectors["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|case| case["op"] == "write")
+            .collect();
+        assert_eq!(cases.len(), 3);
+        for case in cases {
+            run_write_case(case);
+        }
+    }
 }

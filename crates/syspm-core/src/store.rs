@@ -95,12 +95,15 @@ pub enum ObjectState {
 /// created new with mode `0644` on Unix, and the copy is read again. Only a copy that has
 /// `digest` is renamed into place. If another run's object got there first, that object is
 /// verified instead. The staging directory is removed on every failure.
+///
+/// Returns `true` only if this call wrote the object. An object already stored, or one another
+/// run stored first, gives `false`.
 pub fn capture(
     store: &Path,
     source: &Path,
     digest: &ContentDigest,
     limits: JsonLimits,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     // Check the digest before it becomes part of a path.
     let object = object_path(store, digest)?;
     let objects = objects_path(store);
@@ -108,7 +111,7 @@ pub fn capture(
         fs::create_dir_all(&objects).map_err(io_error(&objects))?;
     }
     if stored(store, &object, digest, limits)? {
-        return Ok(());
+        return Ok(false);
     }
     let tree = read_included_tree(source, limits).map_err(from_tree_error)?;
     if tree.digest != *digest {
@@ -167,7 +170,7 @@ pub fn capture(
     // If the object appeared since it was checked, another run won the race. Its object is
     // verified, and this copy is dropped.
     match fs::rename(staging.path(), &object) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(true),
         Err(error)
             if matches!(
                 error.kind(),
@@ -175,7 +178,7 @@ pub fn capture(
             ) =>
         {
             if stored(store, &object, digest, limits)? {
-                Ok(())
+                Ok(false)
             } else {
                 Err(StoreError::Io {
                     path: object,
