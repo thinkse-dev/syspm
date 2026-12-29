@@ -567,7 +567,7 @@ pub fn use_lock(options: &RunOptions) -> Result<Report, OperationError> {
 /// source that no longer gives the recorded digest, and none otherwise.
 fn source_warning(iri: &str, origin: &OriginResult) -> Option<Warning> {
     match origin {
-        // source-invalid: modes.md has no warning for it, so this is an assumption.
+        // A source with tree errors no longer gives the recorded digest (modes.md section 7).
         OriginResult::SourceChanged { .. } | OriginResult::SourceInvalid(_) => {
             Some(Warning::SourceChanged {
                 iri: iri.to_owned(),

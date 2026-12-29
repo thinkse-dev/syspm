@@ -83,13 +83,13 @@ For each captured package in the lock, in the UTF-8 byte order of its IRI:
 | Verified        | Any                                         | Used                                                                                            |
 | Content changed | Any                                         | `object-content-changed`: an integrity failure. Nothing is rewritten.                           |
 | Missing         | Path source still gives the recorded digest | Captured again into the store                                                                   |
-| Missing         | Path source changed or missing              | `object-missing`: never captured again silently. An explicit refresh (section 8) is the remedy. |
+| Missing         | Path source changed, invalid or missing     | `object-missing`: never captured again silently. An explicit refresh (section 8) is the remedy. |
 | Missing         | Git commit in a local clone                 | Obtained from the clone                                                                         |
 | Missing         | Git commit not held locally                 | Fetched, except offline: `network-required`                                                     |
 
 - **Obtained content is verified** against the recorded digest before it is used; a mismatch is `object-content-changed`.
 - **In locked mode, each object written to the store** (captured again, or obtained from a clone or the network) **is a warning**, `store-written <iri>` (section 1).
-- **A changed or missing path source is a warning**, `source-changed <iri>` or `source-missing <iri>`, when the stored object is verified. The stored copy is used, and the warning offers a refresh.
+- **A changed or missing path source is a warning**, `source-changed <iri>` or `source-missing <iri>`, when the stored object is verified. The stored copy is used, and the warning offers a refresh. A source with tree errors (`source-invalid`, [freshness.md](freshness.md) section 5) no longer gives the recorded digest either, so it warns `source-changed`.
 - **Archive origins are not read yet**, so a missing archive object is `object-missing`.
 
 **Check** reports the same verification without obtaining anything: a missing object is `object-missing`, a changed one `object-content-changed`, and source warnings do not fail it. Check behaves the same in every mode.
@@ -97,6 +97,7 @@ For each captured package in the lock, in the UTF-8 byte order of its IRI:
 ## 8. Update and refresh
 
 - **Update is the only operation that reads tags and branches again or accepts new captured bytes.** It resolves with the named captured bindings, or all of them, no longer kept as recorded. Everything else follows section 5.
+- **Targets name IRIs.** A named IRI that no binding names releases nothing. The run goes on as if it hadn't been named.
 - **A workspace binding is updated in every closure that records it**, selected or not, so that one binding never gives two packages ([lock.md](lock.md) section 8). Those closures are rewritten. A root binding is updated in its root's closure only.
 - **Holding a root.** To keep a root on what its closure records while the workspace moves on, give it root bindings that pin each captured package it records (the exact commit, or the archive's hash), and a root selection equal to its recorded one. Its closure then records no workspace binding that an update can move. A live package cannot be held this way, and is reported.
 - **Preview.** Before the lock is written, update lists each package whose `origin`, `version` or `digest` would change, with the old and new values. A moved tag with an unchanged version is shown as such. Whether the user must confirm is left to the command.

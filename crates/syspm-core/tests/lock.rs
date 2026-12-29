@@ -1538,9 +1538,9 @@ mod lock_file_links {
     }
 
     #[test]
-    fn a_link_at_the_lock_path_is_read_as_an_io_error_not_followed() {
-        // safety.md defines managed-path-is-link for writes. A read refuses the link as a file
-        // that is not regular.
+    fn a_link_at_the_lock_path_is_refused_when_reading() {
+        // The lock is a managed path. A read refuses a link the way a write does, so an operation
+        // reports it with its code before anything is written.
         let workspace = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let target = outside.path().join("lock.json");
@@ -1548,8 +1548,20 @@ mod lock_file_links {
         let path = lock_path(workspace.path());
         symlink(&target, &path).unwrap();
         match read_in(workspace.path()) {
-            Err(LockFileError::Io { path: found, .. }) => assert_eq!(found, path),
-            other => panic!("not an I/O error: {other:?}"),
+            Err(LockFileError::ManagedPathIsLink { path: found }) => assert_eq!(found, path),
+            other => panic!("not managed-path-is-link: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_dangling_link_at_the_lock_path_is_refused_when_reading_not_absent() {
+        // Read through the link, a dangling one would look like no lock at all.
+        let workspace = tempfile::tempdir().unwrap();
+        let path = lock_path(workspace.path());
+        symlink(workspace.path().join("elsewhere.json"), &path).unwrap();
+        match read_in(workspace.path()) {
+            Err(LockFileError::ManagedPathIsLink { path: found }) => assert_eq!(found, path),
+            other => panic!("not managed-path-is-link: {other:?}"),
         }
     }
 
