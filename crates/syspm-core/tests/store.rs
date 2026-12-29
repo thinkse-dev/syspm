@@ -101,8 +101,9 @@ fn a_captured_object_holds_the_members_and_verifies() {
     let store = tempfile::tempdir().unwrap();
     let digest = digest_of(source.path());
 
-    capture(store.path(), source.path(), &digest, JsonLimits::default()).unwrap();
+    let wrote = capture(store.path(), source.path(), &digest, JsonLimits::default()).unwrap();
 
+    assert!(wrote, "a new object is written");
     let object = object(store.path(), &digest);
     assert_eq!(
         files(&object),
@@ -156,8 +157,9 @@ fn capturing_a_verified_object_again_writes_nothing() {
     let member = object(store.path(), &digest).join("model/Units.sysml");
     let before = fs::metadata(&member).unwrap();
 
-    capture(store.path(), source.path(), &digest, JsonLimits::default()).unwrap();
+    let wrote = capture(store.path(), source.path(), &digest, JsonLimits::default()).unwrap();
 
+    assert!(!wrote, "a stored object isn't written again");
     let after = fs::metadata(&member).unwrap();
     assert_eq!(after.modified().unwrap(), before.modified().unwrap());
     #[cfg(unix)]

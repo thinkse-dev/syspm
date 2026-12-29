@@ -386,6 +386,76 @@ fn write_state(state: &serde_json::Value, dir: &Path, without_git_bindings: bool
     fs::write(dir.join(".project-sources.json"), pretty(&sources)).unwrap();
 }
 
+// ---- locks built from states
+
+/// The effective binding of `iri` in `root`'s closure (sources.md section 2): the root binding,
+/// without its `root`, or else the workspace binding.
+pub fn effective_binding(state: &Value, root: &str, iri: &str) -> Option<Value> {
+    let find = |key: &str| {
+        state
+            .get(key)?
+            .as_array()?
+            .iter()
+            .find(|b| b["iri"] == iri && b.get("root").is_none_or(|r| r == root))
+            .cloned()
+    };
+    let mut binding = find("root_bindings").or_else(|| find("bindings"))?;
+    binding.as_object_mut().unwrap().remove("root");
+    Some(binding)
+}
+
+/// Undoes the harness's Git rewrite in one closure of a built lock. Each package whose effective
+/// binding in `state` is Git gets back its Git origin, with the commit its tag or branch points to
+/// in the state's `network`, and the closure gets back the binding as written.
+pub fn put_git_back(state: &Value, root: &str, closure: &mut Value) {
+    let iris: Vec<String> = closure["packages"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    for iri in iris {
+        let Some(binding) = effective_binding(state, root, &iri) else {
+            continue;
+        };
+        let Some(git) = binding["origin"].get("git") else {
+            continue;
+        };
+        let commit = if let Some(commit) = git.get("commit") {
+            commit.clone()
+        } else if let Some(tag) = git.get("tag").and_then(Value::as_str) {
+            state["network"]["tags"][tag].clone()
+        } else if let Some(branch) = git.get("branch").and_then(Value::as_str) {
+            state["network"]["branches"][branch].clone()
+        } else {
+            panic!("the Git binding of {iri} names no revision");
+        };
+        assert!(
+            commit.is_string(),
+            "no commit for {iri} in the state's network"
+        );
+
+        let package = &mut closure["packages"][iri.as_str()];
+        assert_eq!(
+            package["origin"],
+            serde_json::json!({"path": object_directory(&iri)}),
+            "{iri} in {root} doesn't come from the harness's copy"
+        );
+        package["origin"] = serde_json::json!({"git": {
+            "url": git["url"],
+            "subdirectory": git["subdirectory"],
+            "commit": commit,
+        }});
+        let recorded = closure["bindings"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|b| b["iri"] == iri.as_str())
+            .unwrap_or_else(|| panic!("no binding recorded for {iri} in {root}"));
+        *recorded = binding.clone();
+    }
+}
+
 // ---- format vectors
 //
 // The sources and lock vectors share one case format: a valid document with patch operations, and

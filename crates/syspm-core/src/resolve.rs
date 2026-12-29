@@ -15,6 +15,7 @@
 
 use crate::included_tree::{IncludedTreeError, read_included_tree};
 use crate::interchange::PROJECT_MANIFEST;
+use crate::lock::Lock;
 use crate::shared_formats::{JsonLimits, read_json_file};
 use crate::sources::{
     Binding, BindingOrigin, ContentDigest, InvalidDocument, Override, PathKind, Provided,
@@ -337,6 +338,17 @@ pub enum ResolveError {
         via: Vec<String>,
         source: Option<IncludedTreeError>,
     },
+    /// Offline, the walk from a root reached a Git or archive binding that the kept lock doesn't
+    /// pin, so its content would have to be fetched (modes.md section 2).
+    #[error(
+        "the content of {iri}, reached from root {root}{}, needs the network",
+        through(via)
+    )]
+    NetworkRequired {
+        root: String,
+        iri: String,
+        via: Vec<String>,
+    },
     /// The walk from a root reached a bound package whose project manifest could not be read, or
     /// is invalid.
     #[error(
@@ -406,6 +418,7 @@ impl ResolveError {
             Self::UnboundIri { .. } => "unbound-iri",
             Self::LivePackageMissing { .. } => "live-package-missing",
             Self::UnavailableOrigin { .. } => "unavailable-origin",
+            Self::NetworkRequired { .. } => "network-required",
             Self::InvalidPackageManifest { .. } => "invalid-package-manifest",
             Self::PathThroughLink { .. } => "path-through-link",
             Self::MaxPackages { .. } => "resource-limit:maxPackages",
@@ -561,6 +574,103 @@ fn list_bindings(bindings: &[RootBinding]) -> String {
 /// descriptions, entries, ambiguity, the walk, results, cycles and unused inputs. Each step runs
 /// for every root before the next one starts.
 pub fn resolve(workspace: &Path, limits: ResolveLimits) -> Result<Resolution, ResolveError> {
+    resolve_with(workspace, limits, &Plan::default()).map(|(resolution, _)| resolution)
+}
+
+/// What a resolution keeps from an earlier lock, and which roots it resolves (modes.md section
+/// 5). The default plan resolves every listed root from scratch.
+#[derive(Debug, Default)]
+pub(crate) struct Plan<'a> {
+    /// The roots to resolve, each a listed root. `None` resolves every listed root.
+    pub(crate) roots: Option<&'a [String]>,
+    /// The lock to resolve against. Its captured packages are pinned, its provider-set
+    /// selections are kept, and its closures of listed roots that aren't resolved are kept.
+    pub(crate) kept: Option<&'a Lock>,
+    /// IRIs whose captured packages aren't pinned, so they are read again (update).
+    pub(crate) unpinned: BTreeSet<String>,
+    /// Whether the network may not be used. A Git or archive binding that isn't pinned is then
+    /// `network-required`.
+    pub(crate) offline: bool,
+}
+
+/// A captured path package that a resolution read from its origin rather than took from a pin.
+/// Its content is what the run captures into the store (modes.md section 2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Read {
+    /// The package's IRI.
+    pub(crate) iri: String,
+    /// The workspace path it was read from.
+    pub(crate) path: String,
+    /// The digest of its included tree.
+    pub(crate) digest: ContentDigest,
+}
+
+/// The captured packages of a kept lock, by IRI, each with the binding its closure recorded and
+/// in the walk's form: its recorded usages as declared, since step 6 works out their results
+/// again. The same binding gives the same package, so a package is taken from here only when the
+/// IRI's effective binding equals a recorded one.
+type Pins = BTreeMap<String, Vec<(Binding, WalkPackage)>>;
+
+/// The pins of `kept`: every captured package whose IRI isn't in `unpinned`, keyed by IRI and
+/// the binding its closure recorded. A valid lock records one package for each binding, however
+/// many closures record it (`inconsistent-closures`, lock.md section 8), so each key is kept once.
+fn pins_from(kept: &Lock, unpinned: &BTreeSet<String>) -> Pins {
+    let mut pins = Pins::new();
+    for closure in kept.closures().values() {
+        for binding in &closure.bindings {
+            let Some(Package::Captured {
+                origin,
+                version,
+                usages,
+                digest,
+            }) = closure.packages.get(&binding.iri)
+            else {
+                continue;
+            };
+            if unpinned.contains(&binding.iri) {
+                continue;
+            }
+            let package = WalkPackage::Captured {
+                origin: origin.clone(),
+                version: version.clone(),
+                usages: usages
+                    .iter()
+                    .map(|u| DeclaredUsage {
+                        resource: u.resource.clone(),
+                        version_constraint: u.version_constraint.clone(),
+                    })
+                    .collect(),
+                digest: digest.clone(),
+            };
+            let recorded = pins.entry(binding.iri.clone()).or_default();
+            if !recorded.iter().any(|(b, _)| b == binding) {
+                recorded.push((binding.clone(), package));
+            }
+        }
+    }
+    pins
+}
+
+/// Resolves the workspace at `workspace` by `plan`, as [`resolve`] does for the default plan.
+///
+/// Every step reads the workspace as it is now, with these differences (modes.md section 5):
+///
+/// - a captured package that `plan.kept` records under the IRI's current effective binding is
+///   pinned. The walk takes its origin, version, digest and usages from the lock, follows the
+///   usages, and doesn't read the origin. Step 6 works out the usages' results again;
+/// - step 2 reads every description, but step 3 skips a selection that `plan.kept` records;
+/// - steps 5 to 7 run for the selected roots only. A listed root that isn't selected keeps its
+///   closure from `plan.kept`, if it has one, and a root no longer listed gets none;
+/// - step 8 counts the overrides of every closure, kept ones included, but checks only the
+///   selected roots' root bindings.
+///
+/// It also returns each captured path package read from its origin, each (IRI, path) once, in
+/// that order.
+pub(crate) fn resolve_with(
+    workspace: &Path,
+    limits: ResolveLimits,
+    plan: &Plan,
+) -> Result<(Resolution, Vec<Read>), ResolveError> {
     let sources = read_sources_file(&workspace.join(SOURCES_FILE), limits.json).map_err(
         |error| match error {
             ReadFormatFileError::Invalid { path, source } => {
@@ -572,23 +682,46 @@ pub fn resolve(workspace: &Path, limits: ResolveLimits) -> Result<Resolution, Re
         },
     )?;
 
+    let kept_selections: Vec<&ProviderSetSelection> = plan
+        .kept
+        .into_iter()
+        .flat_map(|lock| lock.closures().values())
+        .filter_map(|closure| closure.provider_set.as_ref())
+        .collect();
     let selections = selections(&sources);
     let sets = selections
         .iter()
         .map(|selection| read_description(workspace, selection, limits.json))
         .collect::<Result<Vec<ProviderSet>, ResolveError>>()?; // step 2: every description first
     for (selection, set) in selections.iter().zip(&sets) {
-        check_entries(workspace, selection, set, limits.json)?; // step 3: then their entries
+        if !kept_selections.contains(selection) {
+            check_entries(workspace, selection, set, limits.json)?; // step 3: then their entries
+        }
     }
 
     check_ambiguity(workspace, &sources, &selections, &sets)?; // step 4
 
+    let listed = listed_roots(&sources);
+    let selected: Vec<&str> = match plan.roots {
+        Some(roots) => listed
+            .iter()
+            .copied()
+            .filter(|root| roots.iter().any(|r| r == root))
+            .collect(),
+        None => listed.clone(),
+    };
+    let pins = plan
+        .kept
+        .map(|lock| pins_from(lock, &plan.unpinned))
+        .unwrap_or_default();
+
     // Step 5. Every root is walked before any results are checked, because step 6 needs all
     // the walks.
     let mut walks: BTreeMap<&str, Walk> = BTreeMap::new();
-    for root in listed_roots(&sources) {
+    for &root in &selected {
         let set = provider_set_for(&sources, &selections, &sets, root).map(|(_, set)| set);
-        walks.insert(root, walk(workspace, &sources, set, root, limits)?);
+        let found = walk(workspace, &sources, set, root, &pins, plan.offline, limits)?;
+        walks.insert(root, found);
     }
 
     // Step 6. Roots go in UTF-8 order, so a mismatch is reported in the first root that has one.
@@ -603,15 +736,37 @@ pub fn resolve(workspace: &Path, limits: ResolveLimits) -> Result<Resolution, Re
         check_cycles(root, closure, &walk.reached_from)?;
     }
 
+    // Listed roots that aren't resolved keep their closures. Roots no longer listed lose theirs.
+    if let Some(kept) = plan.kept {
+        for &root in &listed {
+            if let (false, Some(closure)) = (walks.contains_key(root), kept.closures().get(root)) {
+                closures.insert(root.to_owned(), closure.clone());
+            }
+        }
+    }
+
     // Step 8. Unused overrides are reported before unused root bindings.
     check_unused_overrides(&sources.overrides, &closures)?;
-    check_unused_root_bindings(&sources.root_bindings, &closures)?;
+    let resolved: Vec<RootBinding> = sources
+        .root_bindings
+        .iter()
+        .filter(|rb| walks.contains_key(rb.root.as_str()))
+        .cloned()
+        .collect();
+    check_unused_root_bindings(&resolved, &closures)?;
+
+    let mut read: Vec<Read> = walks.into_values().flat_map(|walk| walk.read).collect();
+    read.sort_by(|a, b| (&a.iri, &a.path).cmp(&(&b.iri, &b.path)));
+    read.dedup_by(|a, b| a.iri == b.iri && a.path == b.path);
 
     let differences = differences(&sources, &closures);
-    Ok(Resolution {
-        closures,
-        differences,
-    })
+    Ok((
+        Resolution {
+            closures,
+            differences,
+        },
+        read,
+    ))
 }
 
 /// The listed roots in UTF-8 byte order, which is the order section 6 checks them in.
@@ -882,6 +1037,8 @@ struct Walk {
     /// `None` if that was a usage of the root. Following these back gives a shortest path from
     /// the root, since the walk is breadth first.
     reached_from: BTreeMap<String, Option<String>>,
+    /// Each captured path package read from its origin, in the order the walk read them.
+    read: Vec<Read>,
 }
 
 /// The path from the root to a usage of `from`'s list: the packages the walk went through to
@@ -941,11 +1098,17 @@ enum WalkPackage {
 /// If a live package's path is the root's own path, the root's tree gets the package's version.
 /// Paths are compared as plain strings. That assumes the path rules in shared-formats.md give
 /// each directory only one spelling.
+///
+/// A binding that isn't live, and that `pins` records for its IRI, gives the pinned package
+/// without reading its origin, even a Git or archive one. Its recorded usages are followed. A Git
+/// or archive binding that isn't pinned is `network-required` when `offline`.
 fn walk(
     workspace: &Path,
     sources: &SourcesFile,
     set: Option<&ProviderSet>,
     root: &str,
+    pins: &Pins,
+    offline: bool,
     limits: ResolveLimits,
 ) -> Result<Walk, ResolveError> {
     let bindings = effective_bindings(sources, root);
@@ -974,6 +1137,7 @@ fn walk(
     )]);
     let mut packages = BTreeMap::new();
     let mut reached_from = BTreeMap::new();
+    let mut read = Vec::new();
 
     while let Some((iri, from)) = queue.pop_front() {
         if packages.contains_key(&iri) {
@@ -1002,13 +1166,47 @@ fn walk(
                 via: path_to(&reached_from),
             });
         };
+        let live = matches!(
+            binding.origin,
+            BindingOrigin::Path {
+                kind: PathKind::Live,
+                ..
+            }
+        );
+        let pinned = pins
+            .get(&iri)
+            .and_then(|recorded| recorded.iter().find(|(b, _)| b == *binding));
+        if let (false, Some((_, pinned))) = (live, pinned) {
+            if let WalkPackage::Captured { usages, .. } = pinned {
+                queue.extend(
+                    usages
+                        .iter()
+                        .map(|u| (u.resource.clone(), Some(iri.clone()))),
+                );
+            }
+            reached_from.insert(iri.clone(), from);
+            insert_package(
+                &mut packages,
+                iri,
+                pinned.clone(),
+                root,
+                limits.max_packages,
+            )?;
+            continue;
+        }
         let BindingOrigin::Path { path, kind } = &binding.origin else {
             // A Git or archive origin.
-            return Err(ResolveError::UnavailableOrigin {
-                root: root.to_owned(),
-                iri,
-                via: path_to(&reached_from),
-                source: None,
+            let via = path_to(&reached_from);
+            let root = root.to_owned();
+            return Err(if offline {
+                ResolveError::NetworkRequired { root, iri, via }
+            } else {
+                ResolveError::UnavailableOrigin {
+                    root,
+                    iri,
+                    via,
+                    source: None,
+                }
             });
         };
         check_no_link(workspace, path)?;
@@ -1070,6 +1268,11 @@ fn walk(
                         });
                     }
                 };
+                read.push(Read {
+                    iri: iri.clone(),
+                    path: path.clone(),
+                    digest: tree.digest.clone(),
+                });
                 WalkPackage::Captured {
                     origin: ResolvedOrigin::Path(path.clone()),
                     version: manifest.version,
@@ -1086,6 +1289,7 @@ fn walk(
         trees,
         packages,
         reached_from,
+        read,
     })
 }
 

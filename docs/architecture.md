@@ -133,8 +133,15 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   with its arrays sorted whatever order they are held in. It uses `write_json`,
   which writes any document in the fixed form of shared-formats.md section 7.
   A `Lock` comes only from `read_lock` or from a `Resolution` (`Lock::from`),
-  so `write_lock` never writes a lock that `read_lock` would refuse. Nothing
-  writes a lock to disk yet.
+  so `write_lock` never writes a lock that `read_lock` would refuse.
+- Reads and writes a workspace's `.project-lock.json`. `read_lock_in` finds it
+  absent, unsupported (an unknown `format`), invalid or valid, the states of
+  [specs/modes.md](specs/modes.md) section 4. `write_lock_file` writes it only
+  if its text changed. The text goes to a temporary file in the workspace,
+  which is flushed, given mode `0644` on Unix and renamed into place, so a
+  reader never sees part of a lock. A link at the lock path, even a dangling
+  one, is refused (`managed-path-is-link`) and nothing is written
+  ([specs/safety.md](specs/safety.md) section 3).
 - Resolves every listed root of a workspace into one closure per root
   (`resolve`), following [specs/sources.md](specs/sources.md) section 6. A
   closure holds the trees and packages the root reaches, each usage's result
@@ -144,6 +151,15 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   with `unavailable-origin` until fetching exists, and provider-set entries
   are checked by digest and version. Package cycles, unused overrides and
   unused root bindings are refused.
+- Resolves against a kept lock, inside the crate, for the operations
+  ([specs/modes.md](specs/modes.md) section 5). A captured package whose
+  effective binding equals one the lock records for its IRI keeps the recorded
+  package, and its origin isn't read, so a pinned Git package resolves without
+  Git. A provider-set selection the lock records doesn't have its entries
+  checked again. Only the selected roots are walked, and the other listed roots
+  keep their closures. Unused overrides are counted over every closure, kept
+  ones included. Offline, a Git or archive binding that isn't pinned is
+  `network-required`.
 - Treats a package cycle as a cycle of usages between packages. Resolution
   reads only the usages in each `.project.json`, never model files, so imports
   between model files, cyclic or not, never make one.
@@ -189,8 +205,8 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   section 7). If another run's object appears first, that object is verified
   instead. `sha256/` and each object are refused if they are links
   (`managed-path-is-link`). The store directory itself isn't checked, because
-  on macOS every temporary directory is under the link `/var`. Nothing calls
-  `capture` yet. When an operation captures is decided with sync.
+  on macOS every temporary directory is under the link `/var`. `capture`
+  returns whether it wrote the object, which the operations report.
 - `check_freshness` checks a lock against the workspace
   ([specs/freshness.md](specs/freshness.md) sections 3, 4 and 6). It doesn't
   run `resolve`. It recomputes each closure's inputs from the current sources
@@ -212,6 +228,28 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   [specs/freshness.md](specs/freshness.md) section 8 from the sources file,
   for each listed root and each live binding. `local-substitution` labels wait
   for machine-local settings.
+- `resolve_lock`, `use_lock`, `check_lock` and `update_lock` are the four
+  operations of [specs/modes.md](specs/modes.md). Each runs for a selection of
+  the listed roots in one of the four modes (`RunOptions`, `Mode`), and ends in
+  a `Report` (what was written, warnings, labels and update's preview) or one
+  `OperationError` with its code. No command calls them yet.
+  - All four check in the same order. Update in locked mode is a usage error.
+    Then the lock is read, then the selection is checked, then freshness. So
+    the lock's own outcome comes before anything else is read.
+  - Resolve leaves a lock alone if it is fresh for the selection, and refuses
+    to resolve in locked mode. Otherwise it resolves again minimally, or from
+    scratch when the lock is missing or invalid. It captures every captured
+    path package it read before it writes the lock.
+  - Use resolves in the same way, then obtains and verifies the captured and
+    provided packages of the selected closures. A missing object is captured
+    again from an unchanged path source. A changed or missing source is a
+    warning if the stored object is verified. A missing Git object can't be
+    fetched yet, so it is `object-missing`, or `network-required` offline.
+  - Check only reports, and does the same in every mode.
+  - Update unpins its targets and resolves the selected roots, plus every
+    closure that records a binding of a target. It leaves alone a root that
+    isn't selected and holds the target with its own root binding. Its preview
+    lists each change of `digest`, `origin` or `version`.
 - Uses **Unicode 18.0.0** for NFC, case folding and unassigned code points, as
   [specs/included-tree.md](specs/included-tree.md) section 3 requires an
   implementation to document. The data comes from `unicode-normalization`
@@ -225,13 +263,13 @@ not in anticipation.
 
 ## Project files
 
-| File                    | Status                             | Owner                 | Purpose                                                                                                                           |
-| ----------------------- | ---------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `.project.json`         | Standard, read                     | User / modeling tools | Project identity and declared dependencies (`usage`)                                                                              |
-| `.meta.json`            | Standard, read                     | Tools                 | Standard interchange metadata                                                                                                     |
-| `.project-sources.json` | **Specified, read by the library** | User                  | Shared resolution intent: which projects are roots, where each package comes from, and the selected standard-library provider set |
-| `.project-lock.json`    | **Specified, read by the library** | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
-| `syspm.toml`            | **Proposed, optional**             | User                  | syspm-specific settings only (for example cache settings). Must never duplicate or override what `.project.json` declares         |
+| File                    | Status                                         | Owner                 | Purpose                                                                                                                           |
+| ----------------------- | ---------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `.project.json`         | Standard, read                                 | User / modeling tools | Project identity and declared dependencies (`usage`)                                                                              |
+| `.meta.json`            | Standard, read                                 | Tools                 | Standard interchange metadata                                                                                                     |
+| `.project-sources.json` | **Specified, read by the library**             | User                  | Shared resolution intent: which projects are roots, where each package comes from, and the selected standard-library provider set |
+| `.project-lock.json`    | **Specified, read and written by the library** | Package manager       | Exact, deterministic result of resolution, pinning the bytes of every package. Not hand-edited                                    |
+| `syspm.toml`            | **Proposed, optional**                         | User                  | syspm-specific settings only (for example cache settings). Must never duplicate or override what `.project.json` declares         |
 
 How `.project.json` and `.meta.json` are found, read and validated is
 specified in [specs/project-metadata.md](specs/project-metadata.md). What
@@ -271,15 +309,15 @@ Future work is expected to separate:
 5. **Store and cache:** integrity-verified, content-addressed package storage.
 6. **Archives:** KPAR reading and writing.
 
-| Area                                               | Owner                                                              |
-| -------------------------------------------------- | ------------------------------------------------------------------ |
-| CLI user interaction                               | `syspm-cli`                                                        |
-| Interchange metadata and future KPAR handling      | `syspm-core`                                                       |
-| Package source resolution and version constraints  | `syspm-core` (`resolve`), path bindings for now                    |
-| Integrity verification and content-addressed cache | `syspm-core` (`capture`, `verify_captured`), local objects for now |
-| Task scheduling, caching and affected work         | External tools                                                     |
-| SysML semantic analysis and validation             | External modeling tools                                            |
-| Model repository and search                        | Separate future registry project                                   |
+| Area                                               | Owner                                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------ |
+| CLI user interaction                               | `syspm-cli`                                                                    |
+| Interchange metadata and future KPAR handling      | `syspm-core`                                                                   |
+| Package source resolution and version constraints  | `syspm-core` (`resolve`, `resolve_lock`, `update_lock`), path bindings for now |
+| Integrity verification and content-addressed cache | `syspm-core` (`capture`, `verify_captured`), local objects for now             |
+| Task scheduling, caching and affected work         | External tools                                                                 |
+| SysML semantic analysis and validation             | External modeling tools                                                        |
+| Model repository and search                        | Separate future registry project                                               |
 
 These may become modules of `syspm-core` or separate crates; that decision is
 deferred until there is code to split.

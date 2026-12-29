@@ -12,7 +12,9 @@
 use crate::resolve::{
     Closure, Package, Resolution, Tree, Usage, UsageResult, cycle_components, result,
 };
-use crate::shared_formats::{JsonLimits, JsonObject, JsonValue, check_path, write_json};
+use crate::shared_formats::{
+    JsonLimits, JsonObject, JsonValue, ReadError, check_path, read_json_file, write_json,
+};
 use crate::sources::{
     Archive, ArchiveLocation, Binding, BindingOrigin, ContentDigest, FormatCode, FormatError,
     GitRef, InvalidDocument, Override, PathKind, Pointer, ProviderSetSelection,
@@ -20,7 +22,49 @@ use crate::sources::{
     override_entry, path_kind, read_format, read_format_file, resolved_origin, selection, string,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// The lock file's name in the workspace directory.
+pub(crate) const LOCK_FILE: &str = ".project-lock.json";
+
+/// An error from [`read_lock_in`] or [`write_lock_file`].
+#[derive(Debug, thiserror::Error)]
+pub enum LockFileError {
+    /// The lock file couldn't be read or written. A link or a directory at its path is read as
+    /// this error too.
+    #[error("cannot read or write {}", path.display())]
+    Io { path: PathBuf, source: io::Error },
+    /// The lock path is a symbolic link, even a dangling one, so the lock isn't written through
+    /// it (safety.md section 3).
+    #[error("{} is a symbolic link", path.display())]
+    ManagedPathIsLink { path: PathBuf },
+}
+
+impl LockFileError {
+    /// Returns the error's code: `managed-path-is-link` (safety.md section 11). An I/O error has
+    /// no code in the specifications.
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Io { .. } => None,
+            Self::ManagedPathIsLink { .. } => Some("managed-path-is-link"),
+        }
+    }
+}
+
+/// What a workspace's lock file holds: the states of modes.md section 4.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockFile {
+    /// There is no lock file.
+    Absent,
+    /// The lock's `format` is unknown (`unsupported-format`). Every mode refuses it.
+    Unsupported(InvalidDocument),
+    /// The lock fails reading, schema or consistency checks.
+    Invalid(InvalidDocument),
+    /// A valid lock.
+    Valid(Lock),
+}
 
 /// A checked `project-lock-v1` lock: one self-contained closure per resolved root (lock.md
 /// section 1).
@@ -98,6 +142,94 @@ pub fn read_lock(bytes: &[u8], limits: JsonLimits) -> Result<Lock, InvalidDocume
 /// `limits.max_bytes` fails with `resource-limit:maxJsonBytes`.
 pub fn read_lock_file(path: &Path, limits: JsonLimits) -> Result<Lock, ReadFormatFileError> {
     read_format_file(path, limits, read_lock)
+}
+
+/// Reads the lock file of `workspace`.
+///
+/// A missing file is [`LockFile::Absent`]. A document with an `unsupported-format` error is
+/// [`LockFile::Unsupported`], whatever other errors it has, and any other document that fails is
+/// [`LockFile::Invalid`].
+///
+/// # Errors
+///
+/// [`LockFileError::Io`] if the file can't be read, or isn't a regular file: a link at the lock
+/// path is not followed.
+pub fn read_lock_in(workspace: &Path, limits: JsonLimits) -> Result<LockFile, LockFileError> {
+    match read_lock_file(&workspace.join(LOCK_FILE), limits) {
+        Ok(lock) => Ok(LockFile::Valid(lock)),
+        Err(ReadFormatFileError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+            Ok(LockFile::Absent)
+        }
+        Err(ReadFormatFileError::Io { path, source }) => Err(LockFileError::Io { path, source }),
+        Err(ReadFormatFileError::Invalid { source, .. })
+            if source
+                .errors()
+                .iter()
+                .any(|e| e.code == FormatCode::Read(ReadError::UnsupportedFormat)) =>
+        {
+            Ok(LockFile::Unsupported(source))
+        }
+        Err(ReadFormatFileError::Invalid { source, .. }) => Ok(LockFile::Invalid(source)),
+    }
+}
+
+/// Writes `lock` as the lock file of `workspace`, in the fixed text of [`write_lock`].
+///
+/// Returns `false`, and writes nothing, if the file already holds that text. Otherwise the text
+/// goes to a temporary file in `workspace`, which is flushed and renamed over the lock file, so a
+/// reader never sees part of a lock (safety.md section 3). On Unix the lock is given mode `0644`.
+/// `limits` bounds the read of the current lock: one bigger than `limits.max_bytes` is
+/// rewritten.
+///
+/// # Errors
+///
+/// [`LockFileError::ManagedPathIsLink`] if the lock path is a symbolic link, even a dangling one
+/// or one to the same text. Nothing is written. [`LockFileError::Io`] if something else is
+/// there that isn't a regular file, or a read, write or rename fails. The temporary file is
+/// removed then.
+pub fn write_lock_file(
+    workspace: &Path,
+    lock: &Lock,
+    limits: JsonLimits,
+) -> Result<bool, LockFileError> {
+    let path = workspace.join(LOCK_FILE);
+    let io_error = |source| LockFileError::Io {
+        path: path.clone(),
+        source,
+    };
+    let current = match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_symlink() => {
+            return Err(LockFileError::ManagedPathIsLink { path });
+        }
+        Ok(_) => Some(read_json_file(&path, limits).map_err(io_error)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(source) => return Err(io_error(source)),
+    };
+
+    let text = write_lock(lock);
+    if current.is_some_and(|current| current == text.as_bytes()) {
+        return Ok(false);
+    }
+
+    let mut temporary = tempfile::Builder::new()
+        .prefix(LOCK_FILE)
+        .tempfile_in(workspace)
+        .map_err(io_error)?;
+    temporary.write_all(text.as_bytes()).map_err(io_error)?;
+    // A temporary file is created 0600. The lock is shared, like any file in the workspace.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(0o644))
+            .map_err(io_error)?;
+    }
+    temporary.as_file().sync_all().map_err(io_error)?;
+    temporary
+        .persist(&path)
+        .map_err(|error| io_error(error.error))?;
+    Ok(true)
 }
 
 /// Writes `lock` in the fixed text of lock.md section 9.

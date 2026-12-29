@@ -10,11 +10,14 @@
 //! docs/specs/safety.md section 6, and resolution never follows a path through a symbolic link.
 //! For a package directory, it finds the files in its included tree, checks their paths and
 //! entries, and computes the tree's content digest. It builds a lock from a resolution, reads and
-//! checks a lock, `.project-lock.json`, and writes a lock's fixed text. It also captures a
-//! package's included tree into a local object store and verifies stored objects.
+//! checks a lock, `.project-lock.json`, and checks a lock's freshness and the captured packages
+//! it records. It also captures a package's included tree into a local object store and verifies
+//! stored objects.
 //!
-//! It doesn't build a lock from a resolution or write one to disk yet, and it can't fetch Git or
-//! archive origins or read KPAR archives.
+//! The four operations of docs/specs/modes.md (resolve, use, check and update) build on all of
+//! this, and write the lock file only when its text changes. No command calls them yet.
+//!
+//! It can't fetch Git or archive origins or read KPAR archives yet.
 
 mod constraint;
 mod discover;
@@ -23,6 +26,7 @@ mod included_tree;
 mod init;
 mod interchange;
 mod lock;
+mod operations;
 mod report;
 mod resolve;
 mod shared_formats;
@@ -47,8 +51,14 @@ pub use interchange::{
     AdditionalProperties, Checksum, ProjectManifest, ProjectMetadata, ProjectUsage,
     ReadManifestError, ReadMetadataError, read_manifest, read_metadata,
 };
-
-pub use lock::{Lock, read_lock, read_lock_file, write_lock};
+pub use lock::{
+    Lock, LockFile, LockFileError, read_lock, read_lock_file, read_lock_in, write_lock,
+    write_lock_file,
+};
+pub use operations::{
+    Mode, OperationError, PreviewEntry, Report, RunOptions, Warning, check_lock, resolve_lock,
+    update_lock, use_lock,
+};
 pub use report::{MetadataStatus, ProjectReport, inspect_project};
 pub use resolve::{
     Choice, Closure, Cycle, Difference, Package, Resolution, ResolveError, ResolveLimits, Tree,
