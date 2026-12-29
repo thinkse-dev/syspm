@@ -42,7 +42,8 @@ and the [roadmap](docs/roadmap.md).
 | `syspm init`                                                         | Planned: currently exits with "not implemented yet" |
 | `syspm install`, `syspm update`                                      | Planned: currently exit with "not implemented yet"  |
 | Dependency resolution over local path bindings                       | Library only (`syspm-core`); no command yet         |
-| Lock file, sync                                                      | Planned (v0.1.0)                                    |
+| Lock file                                                            | Library only (`syspm-core`); no command yet         |
+| Sync                                                                 | Planned (v0.1.0)                                    |
 | Git sources, verified local store, offline replay                    | Planned (v0.2.0)                                    |
 | KPAR reading and writing                                             | Planned                                             |
 

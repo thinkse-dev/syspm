@@ -200,6 +200,27 @@ fn each_freshness_case_gives_its_verification_results() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The result for `iri` in root `.` when the freshness case `name` is verified.
+fn verified(name: &str, iri: &str) -> Value {
+    let results = verify(&setup(&case(name))).unwrap();
+    verification_json(&results["."][iri])
+}
+
+#[test]
+fn edits_that_keep_the_version_are_reported() {
+    // A captured package's source is edited and its version kept. The stored object is still what
+    // the lock records, and the edit is reported so that it can be refreshed.
+    assert_eq!(
+        verified("captured-source-edited", UNITS),
+        json!({"object": "verified", "origin": "source-changed"})
+    );
+    // A stored copy is edited and its version kept. That is an integrity failure.
+    assert_eq!(
+        verified("captured-object-corrupted", GAUGE),
+        json!({"object": "content-changed", "version": "unchanged", "origin": "immutable"})
+    );
+}
+
 const UNITS: &str = "https://example.invalid/syspm-experiment/units-library.kpar";
 const GAUGE: &str = "https://example.invalid/syspm-experiment/gauge-library.kpar";
 /// An IRI no case uses, for a second package at units-library's path.

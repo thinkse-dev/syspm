@@ -149,10 +149,20 @@ pub fn capture(
         io::copy(&mut input, &mut output).map_err(io_error(&destination))?;
     }
 
-    // The copy holds only members that passed the rules, so a tree error or another digest here
-    // means the source changed while it was copied. The error names the source, since the
-    // staging directory is gone by the time it is read.
-    let copied = read_included_tree(staging.path(), limits).map_err(|error| match error {
+    check_copy(staging.path(), source, digest, limits)?;
+    place(store, staging.path(), object, digest, limits)
+}
+
+/// Reads the copy in `staging` again. The copy holds only members that passed the rules, so a
+/// tree error or another digest here means `source` changed while it was copied. The error names
+/// `source`, since the staging directory is gone by the time it is read.
+fn check_copy(
+    staging: &Path,
+    source: &Path,
+    digest: &ContentDigest,
+    limits: JsonLimits,
+) -> Result<(), StoreError> {
+    let copied = read_included_tree(staging, limits).map_err(|error| match error {
         IncludedTreeError::Invalid { errors, .. } => StoreError::InvalidTree {
             path: source.to_path_buf(),
             errors,
@@ -166,10 +176,20 @@ pub fn capture(
             found: Box::new(copied.digest),
         });
     }
+    Ok(())
+}
 
-    // If the object appeared since it was checked, another run won the race. Its object is
-    // verified, and this copy is dropped.
-    match fs::rename(staging.path(), &object) {
+/// Renames the verified copy in `staging` into place as `object`. Returns `true` if it was
+/// renamed. If the object appeared since it was checked, another run won the race. Its object is
+/// verified, and this copy is left for the caller to drop.
+fn place(
+    store: &Path,
+    staging: &Path,
+    object: PathBuf,
+    digest: &ContentDigest,
+    limits: JsonLimits,
+) -> Result<bool, StoreError> {
+    match fs::rename(staging, &object) {
         Ok(()) => Ok(true),
         Err(error)
             if matches!(
@@ -280,5 +300,199 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> StoreError + '_ {
     move |source| StoreError::Io {
         path: path.to_path_buf(),
         source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests the steps of `capture` where another run or a changing source can get in between its
+    //! checks. Reaching them through `capture` would take a second process, so these tests call
+    //! the steps directly.
+
+    use super::*;
+    use tempfile::TempDir;
+
+    /// A package source with a manifest and one model file, and its digest.
+    fn package(model: &str) -> (TempDir, ContentDigest) {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join(".project.json"),
+            "{\"name\": \"a\", \"version\": \"1.0.0\"}\n",
+        )
+        .unwrap();
+        fs::create_dir(dir.path().join("model")).unwrap();
+        fs::write(dir.path().join("model/A.sysml"), model).unwrap();
+        let digest = read_included_tree(dir.path(), JsonLimits::default())
+            .unwrap()
+            .digest;
+        (dir, digest)
+    }
+
+    /// A staging directory in `store` holding a copy of the files of `source`.
+    fn staged(store: &Path, source: &Path) -> TempDir {
+        let objects = objects_path(store);
+        fs::create_dir_all(&objects).unwrap();
+        let staging = tempfile::Builder::new()
+            .prefix(STAGING_PREFIX)
+            .tempdir_in(&objects)
+            .unwrap();
+        fs::create_dir(staging.path().join("model")).unwrap();
+        for file in [".project.json", "model/A.sysml"] {
+            fs::copy(source.join(file), staging.path().join(file)).unwrap();
+        }
+        staging
+    }
+
+    #[test]
+    fn a_copy_that_differs_from_its_source_names_the_source() {
+        // The source changed while it was copied.
+        let (source, digest) = package("package A;\n");
+        let store = TempDir::new().unwrap();
+        let staging = staged(store.path(), source.path());
+        fs::write(staging.path().join("model/A.sysml"), "package B;\n").unwrap();
+
+        match check_copy(
+            staging.path(),
+            source.path(),
+            &digest,
+            JsonLimits::default(),
+        ) {
+            Err(StoreError::ContentChanged { path, expected, .. }) => {
+                assert_eq!(path, source.path());
+                assert_eq!(*expected, digest);
+            }
+            other => panic!("not content-changed: {other:?}"),
+        }
+    }
+
+    // A backslash is a separator on Windows, so this name exists only on Unix.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_with_tree_errors_names_the_source() {
+        let (source, digest) = package("package A;\n");
+        let store = TempDir::new().unwrap();
+        let staging = staged(store.path(), source.path());
+        fs::write(staging.path().join("model/A\\B.sysml"), "package B;\n").unwrap();
+
+        match check_copy(
+            staging.path(),
+            source.path(),
+            &digest,
+            JsonLimits::default(),
+        ) {
+            Err(error @ StoreError::InvalidTree { .. }) => {
+                assert_eq!(error.code(), Some("object-content-changed"));
+                let StoreError::InvalidTree { path, .. } = error else {
+                    unreachable!()
+                };
+                assert_eq!(path, source.path());
+            }
+            other => panic!("not a tree error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_copy_that_matches_its_source_passes() {
+        let (source, digest) = package("package A;\n");
+        let store = TempDir::new().unwrap();
+        let staging = staged(store.path(), source.path());
+        check_copy(
+            staging.path(),
+            source.path(),
+            &digest,
+            JsonLimits::default(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn losing_the_race_to_an_object_with_the_digest_writes_nothing() {
+        let (source, digest) = package("package A;\n");
+        let store = TempDir::new().unwrap();
+        // Another run stores the object after this one checked for it.
+        let staging = staged(store.path(), source.path());
+        assert!(capture(store.path(), source.path(), &digest, JsonLimits::default()).unwrap());
+        let object = object_path(store.path(), &digest).unwrap();
+
+        let placed = place(
+            store.path(),
+            staging.path(),
+            object.clone(),
+            &digest,
+            JsonLimits::default(),
+        );
+        assert!(!placed.unwrap(), "reported as written");
+        assert!(staging.path().is_dir(), "the copy was moved");
+        assert_eq!(
+            verify_object(store.path(), &digest, JsonLimits::default()).unwrap(),
+            ObjectState::Verified
+        );
+    }
+
+    #[test]
+    fn losing_the_race_to_an_object_that_changed_is_refused() {
+        let (source, digest) = package("package A;\n");
+        let store = TempDir::new().unwrap();
+        let staging = staged(store.path(), source.path());
+        assert!(capture(store.path(), source.path(), &digest, JsonLimits::default()).unwrap());
+        let object = object_path(store.path(), &digest).unwrap();
+        fs::write(object.join("model/A.sysml"), "package B;\n").unwrap();
+
+        match place(
+            store.path(),
+            staging.path(),
+            object.clone(),
+            &digest,
+            JsonLimits::default(),
+        ) {
+            Err(StoreError::ContentChanged { path, .. }) => assert_eq!(path, object),
+            other => panic!("not content-changed: {other:?}"),
+        }
+        // The other run's object is left as it is.
+        assert_eq!(
+            fs::read_to_string(object.join("model/A.sysml")).unwrap(),
+            "package B;\n"
+        );
+    }
+
+    #[test]
+    fn an_object_path_held_by_a_file_is_an_io_error() {
+        let (source, digest) = package("package A;\n");
+        let store = TempDir::new().unwrap();
+        let staging = staged(store.path(), source.path());
+        let object = object_path(store.path(), &digest).unwrap();
+        fs::write(&object, "not a directory").unwrap();
+
+        match place(
+            store.path(),
+            staging.path(),
+            object.clone(),
+            &digest,
+            JsonLimits::default(),
+        ) {
+            Err(StoreError::Io { path, .. }) => assert_eq!(path, object),
+            other => panic!("not an I/O error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_copy_placed_where_nothing_is_stored_is_written() {
+        let (source, digest) = package("package A;\n");
+        let store = TempDir::new().unwrap();
+        let staging = staged(store.path(), source.path());
+        let object = object_path(store.path(), &digest).unwrap();
+
+        let placed = place(
+            store.path(),
+            staging.path(),
+            object,
+            &digest,
+            JsonLimits::default(),
+        );
+        assert!(placed.unwrap());
+        assert_eq!(
+            verify_object(store.path(), &digest, JsonLimits::default()).unwrap(),
+            ObjectState::Verified
+        );
     }
 }

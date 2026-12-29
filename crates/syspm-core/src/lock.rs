@@ -32,12 +32,12 @@ pub(crate) const LOCK_FILE: &str = ".project-lock.json";
 /// An error from [`read_lock_in`] or [`write_lock_file`].
 #[derive(Debug, thiserror::Error)]
 pub enum LockFileError {
-    /// The lock file couldn't be read or written. A link or a directory at its path is read as
-    /// this error too.
+    /// The lock file couldn't be read or written. A directory at its path is read as this error
+    /// too.
     #[error("cannot read or write {}", path.display())]
     Io { path: PathBuf, source: io::Error },
-    /// The lock path is a symbolic link, even a dangling one, so the lock isn't written through
-    /// it (safety.md section 3).
+    /// The lock path is a symbolic link, even a dangling one. The lock is a managed path, so it
+    /// is neither read nor written through a link (safety.md section 3).
     #[error("{} is a symbolic link", path.display())]
     ManagedPathIsLink { path: PathBuf },
 }
@@ -152,10 +152,16 @@ pub fn read_lock_file(path: &Path, limits: JsonLimits) -> Result<Lock, ReadForma
 ///
 /// # Errors
 ///
-/// [`LockFileError::Io`] if the file can't be read, or isn't a regular file: a link at the lock
-/// path is not followed.
+/// [`LockFileError::ManagedPathIsLink`] if the lock path is a symbolic link, even a dangling one.
+/// Every operation reads the lock first, so it reports the link before it writes anything.
+/// [`LockFileError::Io`] if the file can't be read, or isn't a regular file.
 pub fn read_lock_in(workspace: &Path, limits: JsonLimits) -> Result<LockFile, LockFileError> {
-    match read_lock_file(&workspace.join(LOCK_FILE), limits) {
+    let path = workspace.join(LOCK_FILE);
+    // If the metadata can't be read, the read below reports why.
+    if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(LockFileError::ManagedPathIsLink { path });
+    }
+    match read_lock_file(&path, limits) {
         Ok(lock) => Ok(LockFile::Valid(lock)),
         Err(ReadFormatFileError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
             Ok(LockFile::Absent)

@@ -140,8 +140,8 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   if its text changed. The text goes to a temporary file in the workspace,
   which is flushed, given mode `0644` on Unix and renamed into place, so a
   reader never sees part of a lock. A link at the lock path, even a dangling
-  one, is refused (`managed-path-is-link`) and nothing is written
-  ([specs/safety.md](specs/safety.md) section 3).
+  one, is refused by both (`managed-path-is-link`), so nothing is read or
+  written through it ([specs/safety.md](specs/safety.md) section 3).
 - Resolves every listed root of a workspace into one closure per root
   (`resolve`), following [specs/sources.md](specs/sources.md) section 6. A
   closure holds the trees and packages the root reaches, each usage's result
