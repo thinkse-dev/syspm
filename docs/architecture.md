@@ -290,7 +290,10 @@ provider-set descriptions, and how resolution uses them, are specified in
 [specs/freshness.md](specs/freshness.md). What each lock and network mode does
 is specified in [specs/modes.md](specs/modes.md), and the safety rules for
 execution, managed paths, links, resource limits, URLs and output in
-[specs/safety.md](specs/safety.md). How `syspm validate` hands a locked
+[specs/safety.md](specs/safety.md). Where the environment is written, how it
+becomes active, how runs are serialized and how a failed run is recovered are
+specified in [specs/environment.md](specs/environment.md), which nothing
+implements yet. How `syspm validate` hands a locked
 root to a model validator the user configures is specified in
 [specs/validation.md](specs/validation.md). `syspm.toml` holds nothing
 another tool would need to reproduce a result.

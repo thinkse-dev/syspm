@@ -1,0 +1,1539 @@
+{
+  "_comment": "Cases for the environment (docs/specs/environment.md). Each case is the base state of the freshness vectors (tests/fixtures/freshness/cases.json) with 'before' edits, merged as those vectors merge them. Resolve that state into a lock (docs/specs/sources.md section 6), with every captured object in the store; then apply 'after': 'sources' replaces those keys of the state (the sources file changes, the lock does not), 'write' adds workspace files. Build .syspm/ from 'syspm', then run 'operation'. 'materialize' is environment.md sections 1, 6 and 7, then section 4 steps 2 to 6: obtaining and verifying (step 1) is modes.md section 7 and its vectors, so every object is in the store and verified. 'state' is section 5. Entries of 'syspm' and of expected listings are keyed by workspace path: a string is a file's exact text, {'json': v} a file as the freshness vectors write it, {} a directory, {'link': target} a symbolic link, {'copy': digest} a directory holding exactly the files of objects[digest], with 'edit' replacing (or, with null, removing) files in it, and {'generation': name} a directory laid out as generations[name], whose keys are relative to it. 'expected' is written by hand: for materialize, the warnings in order and the complete listing of .syspm/ afterwards, or the error code and the listing; 'outside' gives directories outside .syspm/ that must hold exactly the files given. For state, the result and its changes as [kind, path in the generation].",
+  "objects": {
+    "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+      ".project.json": {
+        "json": {
+          "name": "gauge-library",
+          "version": "0.1.0",
+          "description": "Changed-source fixture: library whose model bytes change while name and version stay the same",
+          "usage": []
+        }
+      },
+      ".meta.json": {
+        "json": {
+          "index": {
+            "GaugeLib": "model/GaugeLib.sysml"
+          },
+          "created": "2026-11-08T12:00:00Z"
+        }
+      },
+      "model/GaugeLib.sysml": "package GaugeLib {\n    private import ScalarValues::Real;\n\n    part def Gauge {\n        attribute pressure : Real;\n    }\n}\n"
+    },
+    "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+      ".project.json": {
+        "json": {
+          "name": "units-library",
+          "version": "0.1.0",
+          "description": "Experiment fixture: minimal units library used by component-library",
+          "usage": []
+        }
+      },
+      ".meta.json": {
+        "json": {
+          "index": {
+            "UnitsLib": "model/UnitsLib.sysml"
+          },
+          "created": "2026-11-07T12:00:00Z"
+        }
+      },
+      "model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute amount : Real;\n    }\n}\n"
+    },
+    "c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb": {
+      ".project.json": {
+        "json": {
+          "name": "units-library",
+          "version": "0.1.0",
+          "description": "Experiment fixture: minimal units library used by component-library",
+          "usage": []
+        }
+      },
+      ".meta.json": {
+        "json": {
+          "index": {
+            "UnitsLib": "model/UnitsLib.sysml"
+          },
+          "created": "2026-11-07T12:00:00Z"
+        }
+      },
+      "model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute kilograms : Real;\n    }\n}\n"
+    },
+    "dbf876b1fba001108cd33d590cc4e98fd2bb682cb1f9430abd65f99ec8ad9e9f": {
+      ".project.json": {
+        "json": {
+          "name": "units-library",
+          "version": "0.1.0",
+          "description": "Experiment fixture: minimal units library used by component-library",
+          "usage": []
+        }
+      },
+      ".meta.json": {
+        "json": {
+          "index": {
+            "UnitsLib": "model/UnitsLib.sysml"
+          },
+          "created": "2026-11-07T12:00:00Z"
+        }
+      },
+      "model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+    },
+    "35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066": {
+      ".project.json": {
+        "json": {
+          "name": "quantities",
+          "version": "1.0.0",
+          "usage": []
+        }
+      },
+      "Quantities.kerml": "package Quantities;\n"
+    }
+  },
+  "generations": {
+    "base": {
+      "packages": {},
+      "packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+        "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+      },
+      "packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+        "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+      },
+      "lib": {},
+      "lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {}
+    },
+    "two-roots": {
+      "packages": {},
+      "packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+        "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+      },
+      "packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+        "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+      },
+      "packages/c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb": {
+        "copy": "c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb"
+      },
+      "lib": {},
+      "lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+      "lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93": {},
+      "lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93/35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066": {
+        "copy": "35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066"
+      }
+    },
+    "grams": {
+      "packages": {},
+      "packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+        "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+      },
+      "packages/dbf876b1fba001108cd33d590cc4e98fd2bb682cb1f9430abd65f99ec8ad9e9f": {
+        "copy": "dbf876b1fba001108cd33d590cc4e98fd2bb682cb1f9430abd65f99ec8ad9e9f"
+      },
+      "lib": {},
+      "lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {}
+    }
+  },
+  "cases": [
+    {
+      "name": "first-use",
+      "shows": "environment.md sections 1, 2 and 4: a workspace without .syspm/ gets .gitignore, run.lock and generation 1: one copy per captured package (Git and path), an empty library folder for a provider set that provides nothing, and no copy of the live package",
+      "operation": "materialize",
+      "syspm": {},
+      "expected": {
+        "warnings": [],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/1": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "second-use-after-change",
+      "shows": "environment.md section 4: a changed captured package gives generation 2 with the new copy; generation 1, which was active, is removed without a warning",
+      "operation": "materialize",
+      "before": {
+        "tree": {
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "warnings": [],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/2": {
+            "generation": "grams"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"2\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "two-roots",
+      "shows": "environment.md section 2: every listed root's closure: the Git package both roots use has one copy, each root's captured units-library has its own, and each provider set has its own library folder; the second set's two IRIs share one copy, and the provided package apps/test-rig uses is only in its library folder",
+      "operation": "materialize",
+      "before": {
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/stdlib/quantities.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/units-copy/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": []
+            }
+          },
+          "vendor/units-copy/.meta.json": {
+            "json": {
+              "index": {
+                "UnitsLib": "model/UnitsLib.sysml"
+              },
+              "created": "2026-11-07T12:00:00Z"
+            }
+          },
+          "vendor/units-copy/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute kilograms : Real;\n    }\n}\n",
+          "stdlib/quantities/.project.json": {
+            "json": {
+              "name": "quantities",
+              "version": "1.0.0",
+              "usage": []
+            }
+          },
+          "stdlib/quantities/Quantities.kerml": "package Quantities;\n",
+          "providers/quantities.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard library set B\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities-alias.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n"
+        },
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          }
+        ],
+        "root_provider_sets": [
+          {
+            "root": "apps/test-rig",
+            "providerSet": {
+              "path": "providers/quantities.provider-set.json",
+              "sha256": "803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93"
+            }
+          }
+        ]
+      },
+      "syspm": {},
+      "expected": {
+        "warnings": [],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/1": {
+            "generation": "two-roots"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "closure-of-unlisted-root",
+      "shows": "environment.md section 2: a closure whose root is no longer listed (a locked run does not rewrite the lock) is not materialized",
+      "operation": "materialize",
+      "before": {
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/stdlib/quantities.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/units-copy/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": []
+            }
+          },
+          "vendor/units-copy/.meta.json": {
+            "json": {
+              "index": {
+                "UnitsLib": "model/UnitsLib.sysml"
+              },
+              "created": "2026-11-07T12:00:00Z"
+            }
+          },
+          "vendor/units-copy/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute kilograms : Real;\n    }\n}\n",
+          "stdlib/quantities/.project.json": {
+            "json": {
+              "name": "quantities",
+              "version": "1.0.0",
+              "usage": []
+            }
+          },
+          "stdlib/quantities/Quantities.kerml": "package Quantities;\n",
+          "providers/quantities.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard library set B\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities-alias.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n"
+        },
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          }
+        ],
+        "root_provider_sets": [
+          {
+            "root": "apps/test-rig",
+            "providerSet": {
+              "path": "providers/quantities.provider-set.json",
+              "sha256": "803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93"
+            }
+          }
+        ]
+      },
+      "after": {
+        "sources": {
+          "roots": [
+            "."
+          ],
+          "root_bindings": [],
+          "root_provider_sets": []
+        }
+      },
+      "syspm": {},
+      "expected": {
+        "warnings": [],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/1": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "counter-past-nine",
+      "shows": "environment.md section 2: names are compared as numbers: after 9 comes 10",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/9": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"9\"\n}\n"
+      },
+      "expected": {
+        "warnings": [],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/10": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"10\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "existing-syspm-without-gitignore",
+      "shows": "environment.md section 1: .gitignore is written only when syspm creates .syspm/",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/run.lock": ""
+      },
+      "expected": {
+        "warnings": [],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/1": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+        }
+      }
+    },
+    {
+      "name": "gitignore-kept",
+      "shows": "environment.md section 1: syspm never rewrites .gitignore",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "env/\n# my own rules\n"
+      },
+      "expected": {
+        "warnings": [],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/1": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n",
+          ".syspm/.gitignore": "env/\n# my own rules\n"
+        }
+      }
+    },
+    {
+      "name": "leftovers-removed",
+      "shows": "environment.md section 7: with a valid active.json, every other entry is removed first, each warned in byte order; the next name is then 3 again, and the old active generation 2 goes after the commit",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/2": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"2\"\n}\n",
+        ".syspm/env/1": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+        },
+        ".syspm/env/3": {},
+        ".syspm/env/.active.json.tmp": "{\n  \"format\": \"syspm-env",
+        ".syspm/env/notes": "not syspm's\n"
+      },
+      "expected": {
+        "warnings": [
+          "environment-cleaned .active.json.tmp",
+          "environment-cleaned 1",
+          "environment-cleaned 3",
+          "environment-cleaned notes"
+        ],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/3": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"3\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "leftover-link-unlinked",
+      "shows": "environment.md section 7: a leftover that is a symbolic link is unlinked; the directory it points to is untouched",
+      "operation": "materialize",
+      "after": {
+        "write": {
+          "outside/keep.txt": "keep\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n",
+        ".syspm/env/2": {
+          "link": "../../outside"
+        }
+      },
+      "expected": {
+        "warnings": [
+          "environment-cleaned 2"
+        ],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/2": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"2\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        },
+        "outside": {
+          "outside": {
+            "keep.txt": "keep\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "invalid-commit-not-json",
+      "shows": "environment.md section 7: an active.json that does not parse removes nothing at the start; the new generation is one more than the highest, and every other entry goes after the commit, warned",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/2": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\"format\": \"syspm-environment-v1\", "
+      },
+      "expected": {
+        "warnings": [
+          "environment-cleaned 1",
+          "environment-cleaned 2"
+        ],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/3": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"3\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "invalid-commit-missing-generation",
+      "shows": "environment.md section 7: active.json names 5, which does not exist: generation 4 stays until the commit of the new generation 5",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/4": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"5\"\n}\n"
+      },
+      "expected": {
+        "warnings": [
+          "environment-cleaned 4"
+        ],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/5": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"5\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "invalid-commit-numeric-order",
+      "shows": "environment.md sections 2 and 7: with active.json invalid, both 9 and 10 stay until the commit; the next name is 11, since names compare as numbers, and the warnings follow byte order, so 10 comes before 9",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/9": {
+          "generation": "base"
+        },
+        ".syspm/env/10": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "not json\n"
+      },
+      "expected": {
+        "warnings": [
+          "environment-cleaned 10",
+          "environment-cleaned 9"
+        ],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/11": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"11\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "invalid-commit-extra-member",
+      "shows": "environment.md sections 3 and 7: an active.json with a member section 3 does not define is invalid, even though it names an existing generation",
+      "operation": "materialize",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\",\n  \"lock\": \"x\"\n}\n"
+      },
+      "expected": {
+        "warnings": [
+          "environment-cleaned 1"
+        ],
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/2": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"2\"\n}\n",
+          ".syspm/.gitignore": "*\n"
+        }
+      }
+    },
+    {
+      "name": "syspm-is-link",
+      "shows": "environment.md section 1: .syspm is a symbolic link: managed-path-is-link, and nothing is written, here or where it points",
+      "operation": "materialize",
+      "after": {
+        "write": {
+          "elsewhere/keep.txt": "keep\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {
+          "link": "elsewhere"
+        }
+      },
+      "expected": {
+        "error": "managed-path-is-link",
+        "syspm": {
+          ".syspm": {
+            "link": "elsewhere"
+          }
+        },
+        "outside": {
+          "elsewhere": {
+            "keep.txt": "keep\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "env-is-link",
+      "shows": "environment.md section 1: .syspm/env is a symbolic link: managed-path-is-link, and nothing is written, here or where it points",
+      "operation": "materialize",
+      "after": {
+        "write": {
+          "elsewhere/keep.txt": "keep\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/run.lock": "",
+        ".syspm/env": {
+          "link": "../elsewhere"
+        }
+      },
+      "expected": {
+        "error": "managed-path-is-link",
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": "",
+          ".syspm/env": {
+            "link": "../elsewhere"
+          }
+        },
+        "outside": {
+          "elsewhere": {
+            "keep.txt": "keep\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "run-lock-is-dangling-link",
+      "shows": "environment.md section 1: run.lock is a dangling symbolic link: managed-path-is-link, and nothing is written, here or where it points",
+      "operation": "materialize",
+      "after": {
+        "write": {
+          "elsewhere/keep.txt": "keep\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/run.lock": {
+          "link": "../elsewhere/run.lock"
+        }
+      },
+      "expected": {
+        "error": "managed-path-is-link",
+        "syspm": {
+          ".syspm": {},
+          ".syspm/run.lock": {
+            "link": "../elsewhere/run.lock"
+          }
+        },
+        "outside": {
+          "elsewhere": {
+            "keep.txt": "keep\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "commit-file-is-link",
+      "shows": "environment.md section 1: active.json is a symbolic link: managed-path-is-link, and nothing is written, here or where it points",
+      "operation": "materialize",
+      "after": {
+        "write": {
+          "elsewhere/keep.txt": "keep\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": {
+          "link": "../../elsewhere/keep.txt"
+        }
+      },
+      "expected": {
+        "error": "managed-path-is-link",
+        "syspm": {
+          ".syspm": {},
+          ".syspm/.gitignore": "*\n",
+          ".syspm/run.lock": "",
+          ".syspm/env": {},
+          ".syspm/env/1": {
+            "generation": "base"
+          },
+          ".syspm/env/active.json": {
+            "link": "../../elsewhere/keep.txt"
+          }
+        },
+        "outside": {
+          "elsewhere": {
+            "keep.txt": "keep\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "state-matches",
+      "shows": "environment.md section 5: the active generation holds every expected copy and nothing else",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "matches"
+      }
+    },
+    {
+      "name": "state-absent",
+      "shows": "environment.md section 5: no .syspm/ at all",
+      "operation": "state",
+      "syspm": {},
+      "expected": {
+        "state": "absent"
+      }
+    },
+    {
+      "name": "state-absent-no-commit",
+      "shows": "environment.md section 5: a generation without active.json is absent, not matched",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        }
+      },
+      "expected": {
+        "state": "absent"
+      }
+    },
+    {
+      "name": "state-invalid-not-json",
+      "shows": "environment.md section 5: active.json does not parse",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n"
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-invalid-unknown-format",
+      "shows": "environment.md sections 3 and 5: another format identifier",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v2\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-invalid-bad-name",
+      "shows": "environment.md sections 2 and 5: a leading zero is not a generation name, even though 01 exists",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/01": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"01\"\n}\n"
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-invalid-missing-generation",
+      "shows": "environment.md section 5: active.json names a generation that does not exist",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"2\"\n}\n"
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-invalid-generation-is-file",
+      "shows": "environment.md section 5: the named generation is a file",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": "not a directory\n",
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-invalid-commit-link",
+      "shows": "environment.md section 5: active.json is a symbolic link, even to a valid file",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": {
+          "link": "real.json"
+        },
+        ".syspm/env/real.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-invalid-generation-link",
+      "shows": "environment.md section 5: the named generation is a symbolic link, even to a matching copy",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "link": "real"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n",
+        ".syspm/env/real": {
+          "generation": "base"
+        }
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-invalid-env-link",
+      "shows": "environment.md section 5: .syspm/env is a symbolic link",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/env": {
+          "link": "real-env"
+        },
+        ".syspm/real-env": {},
+        ".syspm/real-env/1": {
+          "generation": "base"
+        },
+        ".syspm/real-env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "invalid"
+      }
+    },
+    {
+      "name": "state-copy-file-edited",
+      "shows": "environment.md section 5: an edited file in a copy",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7",
+          "edit": {
+            "model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute pounds : Real;\n    }\n}\n"
+          }
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1/lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-changed",
+            "packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-copy-file-added",
+      "shows": "environment.md section 5: a file added to a copy is copy-changed, not copy-extra",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719",
+          "edit": {
+            "model/__pycache__/x.pyc": "bytecode\n"
+          }
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1/lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-changed",
+            "packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-copy-file-removed",
+      "shows": "environment.md section 5: a file removed from a copy",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7",
+          "edit": {
+            ".meta.json": null
+          }
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1/lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-changed",
+            "packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-copy-tree-error",
+      "shows": "environment.md section 5: a copy whose included tree has an error (a symbolic link) is copy-changed",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7",
+          "edit": {
+            "model/Link.sysml": {
+              "link": "UnitsLib.sysml"
+            }
+          }
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1/lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-changed",
+            "packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-copy-missing",
+      "shows": "environment.md section 5: an expected copy is not there",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1/lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-missing",
+            "packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-library-folder-missing",
+      "shows": "environment.md section 5: the folder of a provider set that provides nothing is still expected",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-missing",
+            "lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-lib-missing",
+      "shows": "environment.md sections 2 and 5: a missing lib/ is named once, not once per folder",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+        },
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-missing",
+            "lib"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-extra-entries",
+      "shows": "environment.md section 5: entries no closure needs, each named at its highest level, in byte order",
+      "operation": "state",
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1/lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+        ".syspm/env/1/lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93": {},
+        ".syspm/env/1/lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93/35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066": {
+          "copy": "35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066"
+        },
+        ".syspm/env/1/notes.txt": "mine\n",
+        ".syspm/env/1/packages/c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb": {
+          "copy": "c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb"
+        },
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-extra",
+            "lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93"
+          ],
+          [
+            "copy-extra",
+            "notes.txt"
+          ],
+          [
+            "copy-extra",
+            "packages/c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-after-lock-change",
+      "shows": "environment.md section 5: after a resolve that changed a captured package, the old copy is extra and the new one missing",
+      "operation": "state",
+      "before": {
+        "tree": {
+          "vendor/units-library/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute grams : Real;\n    }\n}\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-extra",
+            "packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+          ],
+          [
+            "copy-missing",
+            "packages/dbf876b1fba001108cd33d590cc4e98fd2bb682cb1f9430abd65f99ec8ad9e9f"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-live-package-edited",
+      "shows": "environment.md sections 2 and 5: an edit to a live package leaves the environment matching",
+      "operation": "state",
+      "after": {
+        "write": {
+          "libs/component-library/model/ComponentLib.sysml": "package ComponentLib;\n",
+          "libs/component-library/model/New.sysml": "package New;\n"
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "base"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "matches"
+      }
+    },
+    {
+      "name": "state-two-roots-library-copy-missing",
+      "shows": "environment.md sections 2 and 5: a project missing from the second provider set's library folder",
+      "operation": "state",
+      "before": {
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/stdlib/quantities.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/units-copy/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": []
+            }
+          },
+          "vendor/units-copy/.meta.json": {
+            "json": {
+              "index": {
+                "UnitsLib": "model/UnitsLib.sysml"
+              },
+              "created": "2026-11-07T12:00:00Z"
+            }
+          },
+          "vendor/units-copy/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute kilograms : Real;\n    }\n}\n",
+          "stdlib/quantities/.project.json": {
+            "json": {
+              "name": "quantities",
+              "version": "1.0.0",
+              "usage": []
+            }
+          },
+          "stdlib/quantities/Quantities.kerml": "package Quantities;\n",
+          "providers/quantities.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard library set B\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities-alias.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n"
+        },
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          }
+        ],
+        "root_provider_sets": [
+          {
+            "root": "apps/test-rig",
+            "providerSet": {
+              "path": "providers/quantities.provider-set.json",
+              "sha256": "803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93"
+            }
+          }
+        ]
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1/packages": {},
+        ".syspm/env/1/packages/f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719": {
+          "copy": "f725c944b53cc9682d656c3afbb02a10d523d17dd94fc1c9788cdf974e63a719"
+        },
+        ".syspm/env/1/packages/2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7": {
+          "copy": "2faacc0d62a4139493b03a6ea1c43caefcbb749d5443f78a958f203a729429a7"
+        },
+        ".syspm/env/1/packages/c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb": {
+          "copy": "c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb"
+        },
+        ".syspm/env/1/lib": {},
+        ".syspm/env/1/lib/3fd8746fb08d4338ea84b07e6e8ca77c52f3500e226377b82acc330dad4cc31d": {},
+        ".syspm/env/1/lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93": {},
+        ".syspm/env/1": {},
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-missing",
+            "lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93/35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "state-unlisted-root",
+      "shows": "environment.md section 5: once a root is no longer listed, its own copies and library folder are extra",
+      "operation": "state",
+      "before": {
+        "roots": [
+          ".",
+          "apps/test-rig"
+        ],
+        "tree": {
+          "apps/test-rig/.project.json": {
+            "json": {
+              "name": "test-rig",
+              "version": "0.1.0",
+              "usage": [
+                {
+                  "resource": "https://example.invalid/syspm-experiment/gauge-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/syspm-experiment/units-library.kpar",
+                  "versionConstraint": "0.1.0"
+                },
+                {
+                  "resource": "https://example.invalid/stdlib/quantities.kpar",
+                  "versionConstraint": "1.0.0"
+                }
+              ]
+            }
+          },
+          "apps/test-rig/model/TestRig.sysml": "package TestRig;\n",
+          "vendor/units-copy/.project.json": {
+            "json": {
+              "name": "units-library",
+              "version": "0.1.0",
+              "description": "Experiment fixture: minimal units library used by component-library",
+              "usage": []
+            }
+          },
+          "vendor/units-copy/.meta.json": {
+            "json": {
+              "index": {
+                "UnitsLib": "model/UnitsLib.sysml"
+              },
+              "created": "2026-11-07T12:00:00Z"
+            }
+          },
+          "vendor/units-copy/model/UnitsLib.sysml": "package UnitsLib {\n    private import ScalarValues::Real;\n\n    attribute def MassValue {\n        attribute kilograms : Real;\n    }\n}\n",
+          "stdlib/quantities/.project.json": {
+            "json": {
+              "name": "quantities",
+              "version": "1.0.0",
+              "usage": []
+            }
+          },
+          "stdlib/quantities/Quantities.kerml": "package Quantities;\n",
+          "providers/quantities.provider-set.json": "{\n  \"format\": \"provider-set-v1\",\n  \"name\": \"Example standard library set B\",\n  \"provides\": [\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities-alias.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"digest\": {\n        \"algorithm\": \"sha256\",\n        \"format\": \"included-tree-v1\",\n        \"policy\": \"default-v1\",\n        \"value\": \"35a204cfa84b9ea42d6cd0b84c79cb028c87d3f97633ac38b362eace452e5066\"\n      },\n      \"iri\": \"https://example.invalid/stdlib/quantities.kpar\",\n      \"origin\": {\n        \"path\": \"stdlib/quantities\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n"
+        },
+        "root_bindings": [
+          {
+            "root": "apps/test-rig",
+            "iri": "https://example.invalid/syspm-experiment/units-library.kpar",
+            "kind": "captured",
+            "origin": {
+              "path": "vendor/units-copy"
+            }
+          }
+        ],
+        "root_provider_sets": [
+          {
+            "root": "apps/test-rig",
+            "providerSet": {
+              "path": "providers/quantities.provider-set.json",
+              "sha256": "803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93"
+            }
+          }
+        ]
+      },
+      "after": {
+        "sources": {
+          "roots": [
+            "."
+          ],
+          "root_bindings": [],
+          "root_provider_sets": []
+        }
+      },
+      "syspm": {
+        ".syspm": {},
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env": {},
+        ".syspm/env/1": {
+          "generation": "two-roots"
+        },
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n"
+      },
+      "expected": {
+        "state": "differs",
+        "changes": [
+          [
+            "copy-extra",
+            "lib/803254d1a85127167bd48af334d66ba39cf1d16d68abe22205bfe293f4395c93"
+          ],
+          [
+            "copy-extra",
+            "packages/c3b139f780e501b7b33ebcdb958e3ba6631b4ac53e4139fb16022390245379bb"
+          ]
+        ]
+      }
+    }
+  ]
+}

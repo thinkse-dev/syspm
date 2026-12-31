@@ -2,7 +2,7 @@
 
 This specification says when a lock ([lock.md](lock.md)) no longer describes the current resolution inputs, which packages are mutable, and what verifying a captured package reports.
 
-Not here: what each mode does with each result, and whether a materialized environment matches the lock.
+Not here: what each mode does with each result ([modes.md](modes.md)), and how environment state is checked ([environment.md](environment.md) section 5).
 
 ## 1. Three separate checks
 
@@ -10,7 +10,7 @@ Not here: what each mode does with each result, and whether a materialized envir
 | --------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Freshness**         | Does the lock still answer the current resolution inputs? | The lock, the manifests of live packages, and the sources file           | Per root and for the workspace (section 3): `fresh`; `stale`, with the changes (section 6); `missing`, when there is no lock; `error`, when an input cannot be read |
 | **Verification**      | Do captured packages still have their recorded content?   | Each captured package's stored object, and its path origin if it has one | Per package, section 5                                                                                                                                              |
-| **Environment state** | Is a materialized environment what the lock says?         | The environment                                                          | Not specified yet                                                                                                                                                   |
+| **Environment state** | Is a materialized environment what the lock says?         | The environment                                                          | `absent`, `invalid`, `matches`, or `differs` with the changes ([environment.md](environment.md) section 5)                                                          |
 
 The results are never combined into one "out of date". Each has its own remedy: resolve again, refresh or capture again, or restore.
 

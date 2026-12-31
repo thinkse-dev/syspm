@@ -150,6 +150,39 @@
           "excluded_by": "S5"
         }
       ]
+    },
+    {
+      "name": "syspm-state-at-root",
+      "description": "S5: .syspm at the package root is excluded with everything below it, here a directory holding a run lock and an environment generation with a copied package. A nested .syspm, and a file named like syspm's state below a subdirectory, are ordinary members.",
+      "root": ".",
+      "files": {
+        ".project.json": "{\"name\": \"root\", \"version\": \"1.0.0\"}\n",
+        "models/A.sysml": "package A;\n",
+        ".syspm/.gitignore": "*\n",
+        ".syspm/run.lock": "",
+        ".syspm/env/active.json": "{\n  \"format\": \"syspm-environment-v1\",\n  \"generation\": \"1\"\n}\n",
+        ".syspm/env/1/packages/0000000000000000000000000000000000000000000000000000000000000000/.project.json": "{\"name\": \"copy\", \"version\": \"1.0.0\"}\n",
+        ".syspm/env/1/packages/0000000000000000000000000000000000000000000000000000000000000000/C.sysml": "package C;\n",
+        "models/.syspm/notes.txt": "only excluded at the root\n",
+        "docs/.syspm": "only excluded at the root\n"
+      },
+      "dirs": [
+        ".syspm/env/1/lib"
+      ],
+      "expected_members": [
+        ".project.json",
+        "docs/.syspm",
+        "models/.syspm/notes.txt",
+        "models/A.sysml"
+      ],
+      "expected_excluded": {
+        ".syspm/.gitignore": "S5",
+        ".syspm/env/1/packages/0000000000000000000000000000000000000000000000000000000000000000/.project.json": "S5",
+        ".syspm/env/1/packages/0000000000000000000000000000000000000000000000000000000000000000/C.sysml": "S5",
+        ".syspm/env/active.json": "S5",
+        ".syspm/run.lock": "S5"
+      },
+      "expected_errors": []
     }
   ],
   "existing_fixtures": [

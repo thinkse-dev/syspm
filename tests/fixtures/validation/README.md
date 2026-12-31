@@ -18,8 +18,10 @@ Notes:
 - **The environment cases build on the
   [freshness vectors](../freshness/).** Each starts from their base workspace,
   so captured packages come from a path and from simulated Git. They assume
-  the environment at `.syspm/env`; an implementation that writes it elsewhere
-  maps the paths.
+  the environment at `.syspm/env`, with the library at `lib`. An
+  implementation maps those paths to the active generation and the root's
+  `lib/<sha256>` ([environment.md](../../../docs/specs/environment.md)
+  section 2).
 - **The export cases are self-contained.** `base` holds a small provider set:
   three provided projects under `stdlib/`, one without an `index`, and two
   descriptions. Each case adds its own projects. Every file is given as its

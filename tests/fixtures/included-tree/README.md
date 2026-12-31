@@ -11,7 +11,7 @@ general-purpose tools (`find`, `sort`, `shasum`; the specification's appendix A)
 
 | Directory    | Specification section                | Cases |
 | ------------ | ------------------------------------ | ----- |
-| `selection/` | 2, selection policy `default-v1`     | 3, plus one case that reads `tests/fixtures/discovery` in place |
+| `selection/` | 2, selection policy `default-v1`     | 4, plus one case that reads `tests/fixtures/discovery` in place |
 | `paths/`     | 3, member paths                      | 12    |
 | `entries/`   | 4, entry types, modes, bytes and ZIP archives | 21    |
 | `digest/`    | 5, content digest `included-tree-v1` | 8     |
@@ -32,3 +32,7 @@ Notes:
   `.project-sources.json` and `.project-lock.json` at the package root, which
   `default-v1` excludes. A `selection/` case also has a `.project-lock.json`
   below the root, which is a member.
+- **syspm's state.** The `selection/` case `syspm-state-at-root` has a
+  `.syspm/` directory at the package root, with a run lock and an environment
+  generation, which `default-v1` excludes, and a nested `.syspm`, which is a
+  member ([environment.md](../../../docs/specs/environment.md) section 1).

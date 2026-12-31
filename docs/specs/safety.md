@@ -4,7 +4,7 @@ This specification states what syspm protects, from what, and how each guarantee
 
 Not here, but bound by this specification:
 
-- how staging, activation, run serialization and crash recovery are implemented;
+- how staging, activation, run serialization and crash recovery are implemented, beyond what [environment.md](environment.md) specifies;
 - the Git backend, credential helpers, TLS and host keys;
 - the store layout and cache admission;
 - KPAR packing and conformance;
@@ -74,7 +74,7 @@ git  -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never
 - `.project-lock.json`;
 - `.project-sources.json`, and only on an explicit command;
 - the object store;
-- environment output;
+- environment output, in `.syspm/` in the workspace directory ([environment.md](environment.md) section 1);
 - outside every workspace, the validator's cache and its per-run home directory ([validation.md](validation.md) section 5);
 - its own temporary and staging entries inside those.
 
@@ -182,8 +182,8 @@ With the default limits, all 10 release `.kpar` archives of the pinned SysML v2 
 This section is a contract; its implementation is tested with injected failures when sync is built.
 
 - A reader never sees a partial lock or object (section 3).
-- Runs that write in one workspace are serialized by an advisory lock in a managed path. A second run waits or fails; it never interleaves.
-- An interrupted run leaves the last good lock and store. Objects are written under a temporary name and renamed into place only after verification.
+- Runs that write in one workspace are serialized by an advisory lock in a managed path. A second run fails with `workspace-busy`; it never interleaves ([environment.md](environment.md) section 6).
+- An interrupted run leaves the last good lock, store and environment. Objects are written under a temporary name and renamed into place only after verification. A new environment becomes active in one atomic step, and leftovers are removed by the next run ([environment.md](environment.md) sections 4 and 7).
 
 ## 10. Displaying untrusted text
 
@@ -202,6 +202,7 @@ This section is a contract; its implementation is tested with injected failures 
 | `managed-path-is-link`                                                                                     | A managed write's destination or staging directory is a symbolic link            | 3, 5    |
 | `path-through-link`                                                                                        | A segment of a path origin or root is a symbolic link                            | 4       |
 | `staging-not-empty`                                                                                        | A staging directory already holds something                                      | 5       |
+| `workspace-busy`                                                                                           | Another run holds the workspace's run lock                                       | 9       |
 | `resource-limit:<name>`                                                                                    | A limit of section 6 was exceeded                                                | 6       |
 | `overlapping-entries`, `entry-out-of-range`, `data-outside-entries`, `multi-disk-archive`, `invalid-zip64` | ZIP structure faults                                                             | 6       |
 | `insecure-url`, `unsupported-url`                                                                          | A URL refused at acquisition                                                     | 7       |

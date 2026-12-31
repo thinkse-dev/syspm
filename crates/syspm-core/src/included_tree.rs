@@ -49,7 +49,12 @@ const VERSION_CONTROL_NAMES: &[&str] = &[
 const FILE_MANAGER_NAMES: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini", "__MACOSX"];
 
 /// Tool settings and shared resolution files, excluded only at the package root (S5).
-const ROOT_ONLY_NAMES: &[&str] = &["syspm.toml", ".project-sources.json", ".project-lock.json"];
+const ROOT_ONLY_NAMES: &[&str] = &[
+    "syspm.toml",
+    ".project-sources.json",
+    ".project-lock.json",
+    ".syspm",
+];
 
 /// The file at the package root that holds recorded paths (S7).
 const METADATA_FILE: &str = ".meta.json";
