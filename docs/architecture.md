@@ -197,16 +197,26 @@ match; the directory is `crates/syspm-cli` to make its role explicit.
   `verify_object` reports a stored object as verified, missing, changed or
   invalid. Each object is a directory, `<store>/sha256/<hex>/`, that holds the
   members at their canonical paths. A capture checks that the source has the
-  digest, copies the members into a staging directory in `sha256/` (each file
-  created new, mode `0644` on Unix), reads the copy again, and renames it into
-  place only if it has the digest ([specs/safety.md](specs/safety.md) sections
-  3, 5 and 9). An existing object is verified and never replaced, and one that
+  digest, writes the tree into a staging directory in `sha256/`, and renames it
+  into place only if the copy has the digest
+  ([specs/safety.md](specs/safety.md) sections 3, 5 and 9). An existing object is verified and never replaced, and one that
   changed is `object-content-changed` ([specs/modes.md](specs/modes.md)
   section 7). If another run's object appears first, that object is verified
   instead. `sha256/` and each object are refused if they are links
   (`managed-path-is-link`). The store directory itself isn't checked, because
   on macOS every temporary directory is under the link `/var`. `capture`
   returns whether it wrote the object, which the operations report.
+- `copy_object` copies a stored object into a destination that is absent or
+  empty. It reads the object first, and writes nothing if the object is missing
+  (`object-missing`), has changed or has tree errors
+  (`object-content-changed`). Nothing calls it yet.
+- `capture` and `copy_object` both write trees with the crate's tree writer
+  ([specs/safety.md](specs/safety.md) section 5). The staging directory must be
+  absent or empty (`staging-not-empty`), and a link there is
+  `managed-path-is-link`. Its parent isn't created. Each member file is created
+  new, never through a link, with mode `0644` on Unix. The copy is then read
+  again and must have the tree's digest. On a failure, whatever was written
+  stays for the caller to remove.
 - `check_freshness` checks a lock against the workspace
   ([specs/freshness.md](specs/freshness.md) sections 3, 4 and 6). It doesn't
   run `resolve`. It recomputes each closure's inputs from the current sources
