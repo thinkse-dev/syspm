@@ -4,7 +4,7 @@ This specification says how `syspm validate` runs a model validator on one root 
 
 Not here:
 
-- where environment output is written, and how staging and recovery are implemented;
+- where environment output is written, and how staging and recovery work ([environment.md](environment.md));
 - whether records are kept, where, and how they are named; the final report format;
 - baselines built from records;
 - workspace requirements such as asking for strict mode or a validator digest;
@@ -21,10 +21,10 @@ Not here:
 **Steps, in order.** The first failure stops the run, and every outcome is recorded (section 8).
 
 1. **Authority:** a validator is configured, exists and has its configured digest (section 5).
-2. **Use:** the lock is read, resolved if needed and allowed, and every captured package obtained and verified, as for any use ([modes.md](modes.md) section 3).
+2. **Use, up to materializing:** the lock is read, resolved if needed and allowed, and every captured package obtained and verified, as for any use ([modes.md](modes.md) section 3, steps 1 to 5).
 3. **Provider set:** the root's closure must select one (section 3).
 4. **The invocation** for the root (section 2).
-5. **The environment** is written fresh and verified (section 3).
+5. **The environment:** the use materializes and activates a new generation, written fresh and verified (section 3; [modes.md](modes.md) section 3, step 6).
 6. **The export check** (section 4).
 7. **The snapshot** of every input (section 3).
 8. **The run** (section 5).
@@ -56,7 +56,7 @@ Not here:
 
 **Paths.** The validator runs with the workspace directory as its working directory, and every path it is given is relative to it. Each file maps back to an **owner** (the root path or the package IRI) and a **member** (the path inside that tree). Findings are reported by owner and member, never by environment path.
 
-**The environment** is a managed path ([safety.md](safety.md) section 3). Its location is not fixed here, with one constraint: writing it must not change the included tree of any root or live package. The test vectors place it at `.syspm/env`, which is hidden.
+**The environment** is the generation the run's use activates ([environment.md](environment.md) section 2). Its package folder is the generation's `packages/`, and the root's library folder is `lib/<sha256>/`, named by the SHA-256 of the provider-set selection in the root's closure. Writing it never changes the included tree of any root or live package. The test vectors place the environment at `.syspm/env`, without a generation; an implementation maps the paths.
 
 ## 3. Before and after the run
 
@@ -64,7 +64,7 @@ Not here:
 
 **Declared requirements are checked by resolution and nothing else is added.** A standard-library usage whose exact version differs from the selected set's is `version-mismatch`; one the set does not provide is `unbound-iri` ([sources.md](sources.md) section 6). `.meta.json` `metamodel` is not checked ([package-identity.md](package-identity.md) section 7).
 
-**The environment is written fresh for each run.** An existing environment is removed first; one that is a symbolic link is `managed-path-is-link`. It is written as [safety.md](safety.md) section 5 requires: only verified copies, without execute permission, into an empty directory. Each copy is verified again after writing. Nothing is reused between runs.
+**The environment is written fresh for each run.** The run's use writes a new generation and activates it ([environment.md](environment.md) section 4); a managed path that is a symbolic link is `managed-path-is-link`. It is written as [safety.md](safety.md) section 5 requires: only verified copies, without execute permission, into an empty directory. Each copy is verified again after writing. Nothing is reused between runs.
 
 **The snapshot.** Before the validator starts, the `included-tree-v1` digest of every input is recorded: each library copy, each captured copy, each live package and the root.
 

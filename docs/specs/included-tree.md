@@ -86,11 +86,14 @@ control reads but that are tracked content (`.gitignore`, `.gitattributes`,
 `Thumbs.db`, `desktop.ini` or `__MACOSX` is excluded at any depth with everything
 below it. Only whole names match; there are no patterns.
 
-**S5. Tool settings and shared resolution files at the package root are
-excluded.** `syspm.toml`, `.project-sources.json` and `.project-lock.json`
-directly at the package root are excluded; anywhere else they are ordinary
-members. The last two are the shared sources and lock files
-([shared-formats.md](shared-formats.md) section 1). Provider-set
+**S5. Tool settings, shared resolution files and syspm's state at the package
+root are excluded.** `syspm.toml`, `.project-sources.json`,
+`.project-lock.json` and `.syspm` directly at the package root are excluded,
+whatever kind of entry they are, with everything below them. Anywhere else they
+are ordinary members. `.project-sources.json` and `.project-lock.json` are the
+shared sources and lock files ([shared-formats.md](shared-formats.md)
+section 1), and `.syspm` holds syspm's state in a workspace
+([environment.md](environment.md) section 1). Provider-set
 descriptions have no fixed name and are ordinary members wherever they are.
 
 **S6. Nothing else is excluded.** No entry is excluded by location, extension,
@@ -364,6 +367,7 @@ find . -mindepth 1 \
   \( -name .git -o -name .hg -o -name .svn -o -name .bzr -o -name .jj -o -name _darcs \
      -o -name .fslckout -o -name _FOSSIL_ \
      -o -name .DS_Store -o -name Thumbs.db -o -name desktop.ini -o -name __MACOSX \) -prune -o \
+  -path ./.syspm -prune -o \
   \( -type d -exec sh -c '[ -e "$1/.project.json" -o -L "$1/.project.json" ] && [ ! -d "$1/.project.json" ]' sh {} \; \) -prune -o \
   ! -type d ! -path ./syspm.toml ! -path ./.project-sources.json ! -path ./.project-lock.json -print |
   sed 's|^\./||' |

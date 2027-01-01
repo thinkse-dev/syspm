@@ -8,7 +8,7 @@ Not here:
 - where and how objects are stored, and how Git content is fetched;
 - execution and file system safety ([safety.md](safety.md));
 - policy that forbids live packages or local substitutions in a release;
-- whether a materialized environment matches the lock.
+- materializing the environment and checking its state ([environment.md](environment.md)).
 
 ## 1. Two switches
 
@@ -23,22 +23,24 @@ Not here:
 
 ## 2. Operations
 
-| Operation   | Does                                                                                                                             | Writes                                          | Network                                                          |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------- |
-| **resolve** | Makes the lock answer the current inputs                                                                                         | The lock, if its text changed; captured objects | To read tags and branches, and to fetch content not held locally |
-| **use**     | Resolves if needed and allowed, then obtains and verifies every captured package. Sync, restore and environment output are uses. | As resolve, plus objects obtained again         | As resolve, plus fetching missing objects                        |
-| **check**   | Freshness and verification only                                                                                                  | Nothing                                         | Never                                                            |
-| **update**  | Resolves again with named captured bindings (or all) no longer kept as recorded, and previews the result                         | As resolve                                      | As resolve                                                       |
+| Operation   | Does                                                                                                                                                                           | Writes                                                       | Network                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| **resolve** | Makes the lock answer the current inputs                                                                                                                                       | The lock, if its text changed; captured objects              | To read tags and branches, and to fetch content not held locally |
+| **use**     | Resolves if needed and allowed, obtains and verifies every captured package, then materializes and activates a new environment. Sync, restore and environment output are uses. | As resolve, plus objects obtained again, and the environment | As resolve, plus fetching missing objects                        |
+| **check**   | Freshness and verification only                                                                                                                                                | Nothing                                                      | Never                                                            |
+| **update**  | Resolves again with named captured bindings (or all) no longer kept as recorded, and previews the result                                                                       | As resolve                                                   | As resolve                                                       |
 
-**Selected roots.** Every operation runs for a selection of the listed roots, all of them by default. Resolve, use and update write only the selected roots' closures ([lock.md](lock.md) section 7), except as section 8 says for update. Use obtains and verifies the captured packages of the selected closures only, and check reports on the selected roots. How roots are selected is left to the command.
+**Selected roots.** Every operation runs for a selection of the listed roots, all of them by default. Resolve, use and update write only the selected roots' closures ([lock.md](lock.md) section 7), except as section 8 says for update. Use obtains and verifies the captured packages of every listed root's closure, selected or not, because the environment holds all of them ([environment.md](environment.md) section 2); the selection decides only what is resolved and written. Check reports on the selected roots. How roots are selected is left to the command.
 
 ## 3. Order of checks
 
 1. **Usage:** update in locked mode is a usage error (`update-in-locked-mode`, exit 2), before anything is read.
+   Resolve, use and update then take the workspace's run lock (`workspace-busy` if another run holds it) and remove leftovers of a failed run ([environment.md](environment.md) sections 6 and 7).
 2. **Read and validate the lock** ([lock.md](lock.md) section 8): section 4.
 3. **Freshness** ([freshness.md](freshness.md)): an `error` stops the run with its kind, for example `live-package-missing`, in every mode and operation. Below, the lock is **fresh for the selection** when every selected root is fresh and the workspace check passes; it is **missing** when there is no lock; otherwise it is **stale**. A selected root with no closure makes it stale.
 4. **Resolve**, when the lock is missing, invalid (explicit resolve only) or stale, or for update: sections 5 and 6.
 5. **Obtain and verify** captured packages (use only): section 7.
+6. **Materialize and activate** the environment (use only): [environment.md](environment.md) section 4.
 
 The first failure decides the outcome. Exit codes are 0 for success, 1 for a failure and 2 for a usage error. **A failed run never writes the lock.** Objects captured before a resolution fails may stay in the store: the store is content-addressed, so they are harmless, and no lock refers to them.
 
@@ -170,6 +172,7 @@ The test vectors (section 12) give the outcome of each state in all four modes. 
 | `object-missing`             | A captured package's object is missing and cannot be obtained as recorded                                                                              |
 | `object-content-changed`     | A stored or obtained object does not have the recorded digest                                                                                          |
 | `update-in-locked-mode`      | Usage error (exit 2)                                                                                                                                   |
+| `workspace-busy`             | Another run holds the workspace's run lock ([environment.md](environment.md) section 6)                                                                |
 | Warnings                     | `source-changed <iri>`, `source-missing <iri>`, `closure-stale <root>`, and in locked mode `store-written <iri>`. Warnings never change the exit code. |
 | Resolution codes             | [sources.md](sources.md) section 6                                                                                                                     |
 
