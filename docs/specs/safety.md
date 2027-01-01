@@ -40,6 +40,7 @@ Not here, but bound by this specification:
 
 - a compromised syspm, operating system or Git installation;
 - exploits in modeling tools or validators. syspm runs a validator only from `syspm validate`, and only the executable that user or machine configuration names; it does not sandbox it, so what the validator does beyond its inputs, environment, time and output is not controlled ([validation.md](validation.md) section 1);
+- **another process that changes a source or a managed path while a run is reading or writing it.** Such a process already has write access to the source or to syspm's own state. A written tree is read again before it is kept, so changed content is never kept, and every file is created new, so no existing file is replaced. Still, a source file swapped for a link can be read before the check discards the copy, and the staging directory or a directory in it swapped for a link after it was checked can be written through;
 - **trust on first acquisition.** A digest only checks that bytes are the expected ones. An attacker who controls both the lock and the content wins. The control is review of lock changes, which change lists and update previews support ([modes.md](modes.md) section 8).
 
 ## 2. No execution

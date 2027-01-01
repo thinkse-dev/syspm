@@ -2,8 +2,9 @@
 //!
 //! Each object is a directory, `<store>/sha256/<hex>/`, named by the SHA-256 of its
 //! `included-tree-v1` digest. It holds the members of the captured tree at their canonical
-//! paths. [`capture`] copies a package's included tree into the store, and [`verify_object`]
-//! checks a stored object against its digest.
+//! paths. [`capture`] copies a package's included tree into the store, [`verify_object`] checks
+//! a stored object against its digest, and [`copy_object`] copies a verified object out of the
+//! store.
 //!
 //! An object is staged under a temporary name in `sha256/` and renamed into place only after the
 //! copy is verified (safety.md section 9). An existing object is never replaced (modes.md
@@ -14,7 +15,8 @@
 use crate::included_tree::{IncludedTreeError, TreeError, read_included_tree};
 use crate::shared_formats::{JsonLimits, check_sha256};
 use crate::sources::ContentDigest;
-use std::fs::{self, File};
+use crate::tree_write::{TreeWriteError, write_tree};
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
@@ -22,7 +24,7 @@ use std::path::{Path, PathBuf};
 /// object, whose name is hexadecimal.
 const STAGING_PREFIX: &str = ".staging-";
 
-/// An error from [`capture`] or [`verify_object`].
+/// An error from [`capture`], [`verify_object`] or [`copy_object`].
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     /// The digest's SHA-256 isn't 64 lowercase hexadecimal digits, so it can't name an object.
@@ -57,12 +59,20 @@ pub enum StoreError {
     /// A file or directory couldn't be read or written.
     #[error("cannot read or write {}", path.display())]
     Io { path: PathBuf, source: io::Error },
+    /// The object to copy isn't in the store. `path` is where it would be.
+    #[error("object {} is missing", path.display())]
+    ObjectMissing { path: PathBuf },
+    /// Something is already at the staging path an object is copied into (safety.md section
+    /// 5).
+    #[error("{} is not empty", path.display())]
+    StagingNotEmpty { path: PathBuf },
 }
 
 impl StoreError {
-    /// Returns the error's code: `managed-path-is-link` (safety.md section 11), or
-    /// `object-content-changed` for content that changed or has tree errors (modes.md section
-    /// 7). An invalid digest and an I/O error have no code in the specifications.
+    /// Returns the error's code: `managed-path-is-link` or `staging-not-empty` (safety.md
+    /// section 11), or `object-missing` or `object-content-changed` for an object that is
+    /// missing, changed or has tree errors (modes.md section 7). An invalid digest and an I/O
+    /// error have no code in the specifications.
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::InvalidDigest { .. } | Self::Io { .. } => None,
@@ -70,6 +80,8 @@ impl StoreError {
             Self::ContentChanged { .. } | Self::InvalidTree { .. } => {
                 Some("object-content-changed")
             }
+            Self::ObjectMissing { .. } => Some("object-missing"),
+            Self::StagingNotEmpty { .. } => Some("staging-not-empty"),
         }
     }
 }
@@ -132,51 +144,10 @@ pub fn capture(
     }
     let staging = builder.tempdir_in(&objects).map_err(io_error(&objects))?;
 
-    for (member, file) in tree.members.iter().zip(&tree.files) {
-        let destination = staging.path().join(&member.path);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(io_error(parent))?;
-        }
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o644);
-        }
-        let mut output = options.open(&destination).map_err(io_error(&destination))?;
-        let mut input = File::open(file).map_err(io_error(file))?;
-        io::copy(&mut input, &mut output).map_err(io_error(&destination))?;
-    }
+    write_tree(&tree, staging.path(), limits)
+        .map_err(|error| from_write_error(error, source, digest))?;
 
-    check_copy(staging.path(), source, digest, limits)?;
     place(store, staging.path(), object, digest, limits)
-}
-
-/// Reads the copy in `staging` again. The copy holds only members that passed the rules, so a
-/// tree error or another digest here means `source` changed while it was copied. The error names
-/// `source`, since the staging directory is gone by the time it is read.
-fn check_copy(
-    staging: &Path,
-    source: &Path,
-    digest: &ContentDigest,
-    limits: JsonLimits,
-) -> Result<(), StoreError> {
-    let copied = read_included_tree(staging, limits).map_err(|error| match error {
-        IncludedTreeError::Invalid { errors, .. } => StoreError::InvalidTree {
-            path: source.to_path_buf(),
-            errors,
-        },
-        error => from_tree_error(error),
-    })?;
-    if copied.digest != *digest {
-        return Err(StoreError::ContentChanged {
-            path: source.to_path_buf(),
-            expected: Box::new(digest.clone()),
-            found: Box::new(copied.digest),
-        });
-    }
-    Ok(())
 }
 
 /// Renames the verified copy in `staging` into place as `object`. Returns `true` if it was
@@ -213,6 +184,35 @@ fn place(
     }
 }
 
+/// Copies the object for `digest` into `destination`, which must be absent or empty
+/// (safety.md section 5). Its parent must exist.
+///
+/// The object is read and must have `digest` before anything is written, so a missing object,
+/// one that changed and one with tree errors write nothing. The copy is read again after it is
+/// written. On a failure after writing starts, whatever was written stays for the caller to
+/// remove.
+pub fn copy_object(
+    store: &Path,
+    digest: &ContentDigest,
+    destination: &Path,
+    limits: JsonLimits,
+) -> Result<(), StoreError> {
+    // Check the digest before it becomes part of a path.
+    let object = object_path(store, digest)?;
+    if !exists_not_link(&objects_path(store))? || !exists_not_link(&object)? {
+        return Err(StoreError::ObjectMissing { path: object });
+    }
+    let tree = read_included_tree(&object, limits).map_err(from_tree_error)?;
+    if tree.digest != *digest {
+        return Err(StoreError::ContentChanged {
+            path: object,
+            expected: Box::new(digest.clone()),
+            found: Box::new(tree.digest),
+        });
+    }
+    write_tree(&tree, destination, limits).map_err(|error| from_write_error(error, &object, digest))
+}
+
 /// Reports the state of the object for `digest`, by reading its included tree again. Writes
 /// nothing.
 pub fn verify_object(
@@ -245,6 +245,26 @@ fn exists_not_link(path: &Path) -> Result<bool, StoreError> {
             path: path.to_path_buf(),
             source,
         }),
+    }
+}
+
+/// Converts an error from writing a tree. A copy that differs or has tree errors names `path`,
+/// the content that was copied, because the staging directory is gone by the time anyone reads
+/// the error.
+fn from_write_error(error: TreeWriteError, path: &Path, digest: &ContentDigest) -> StoreError {
+    match error {
+        TreeWriteError::CopyDiffers { found, .. } => StoreError::ContentChanged {
+            path: path.to_path_buf(),
+            expected: Box::new(digest.clone()),
+            found,
+        },
+        TreeWriteError::CopyInvalid { errors } => StoreError::InvalidTree {
+            path: path.to_path_buf(),
+            errors,
+        },
+        TreeWriteError::ManagedPathIsLink { path } => StoreError::ManagedPathIsLink { path },
+        TreeWriteError::StagingNotEmpty { path } => StoreError::StagingNotEmpty { path },
+        TreeWriteError::Io { path, source } => StoreError::Io { path, source },
     }
 }
 
@@ -344,22 +364,26 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_that_differs_from_its_source_names_the_source() {
+    fn a_copy_that_differs_names_the_copied_content_and_its_digest() {
         // The source changed while it was copied.
         let (source, digest) = package("package A;\n");
-        let store = TempDir::new().unwrap();
-        let staging = staged(store.path(), source.path());
-        fs::write(staging.path().join("model/A.sysml"), "package B;\n").unwrap();
+        let (_, other) = package("package B;\n");
+        let error = TreeWriteError::CopyDiffers {
+            expected: Box::new(digest.clone()),
+            found: Box::new(other.clone()),
+        };
 
-        match check_copy(
-            staging.path(),
-            source.path(),
-            &digest,
-            JsonLimits::default(),
-        ) {
-            Err(StoreError::ContentChanged { path, expected, .. }) => {
+        let error = from_write_error(error, source.path(), &digest);
+        assert_eq!(error.code(), Some("object-content-changed"));
+        match error {
+            StoreError::ContentChanged {
+                path,
+                expected,
+                found,
+            } => {
                 assert_eq!(path, source.path());
                 assert_eq!(*expected, digest);
+                assert_eq!(*found, other);
             }
             other => panic!("not content-changed: {other:?}"),
         }
@@ -368,41 +392,26 @@ mod tests {
     // A backslash is a separator on Windows, so this name exists only on Unix.
     #[cfg(unix)]
     #[test]
-    fn a_copy_with_tree_errors_names_the_source() {
+    fn a_copy_with_tree_errors_names_the_copied_content() {
         let (source, digest) = package("package A;\n");
         let store = TempDir::new().unwrap();
         let staging = staged(store.path(), source.path());
         fs::write(staging.path().join("model/A\\B.sysml"), "package B;\n").unwrap();
+        let errors = match read_included_tree(staging.path(), JsonLimits::default()) {
+            Err(IncludedTreeError::Invalid { errors, .. }) => errors,
+            other => panic!("the copy has no tree error: {other:?}"),
+        };
 
-        match check_copy(
-            staging.path(),
+        let error = from_write_error(
+            TreeWriteError::CopyInvalid { errors },
             source.path(),
             &digest,
-            JsonLimits::default(),
-        ) {
-            Err(error @ StoreError::InvalidTree { .. }) => {
-                assert_eq!(error.code(), Some("object-content-changed"));
-                let StoreError::InvalidTree { path, .. } = error else {
-                    unreachable!()
-                };
-                assert_eq!(path, source.path());
-            }
+        );
+        assert_eq!(error.code(), Some("object-content-changed"));
+        match error {
+            StoreError::InvalidTree { path, .. } => assert_eq!(path, source.path()),
             other => panic!("not a tree error: {other:?}"),
         }
-    }
-
-    #[test]
-    fn a_copy_that_matches_its_source_passes() {
-        let (source, digest) = package("package A;\n");
-        let store = TempDir::new().unwrap();
-        let staging = staged(store.path(), source.path());
-        check_copy(
-            staging.path(),
-            source.path(),
-            &digest,
-            JsonLimits::default(),
-        )
-        .unwrap();
     }
 
     #[test]

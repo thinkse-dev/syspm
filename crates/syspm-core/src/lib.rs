@@ -11,8 +11,8 @@
 //! For a package directory, it finds the files in its included tree, checks their paths and
 //! entries, and computes the tree's content digest. It builds a lock from a resolution, reads and
 //! checks a lock, `.project-lock.json`, and checks a lock's freshness and the captured packages
-//! it records. It also captures a package's included tree into a local object store and verifies
-//! stored objects.
+//! it records. It also captures a package's included tree into a local object store, verifies
+//! stored objects, and copies them out of the store.
 //!
 //! The four operations of docs/specs/modes.md (resolve, use, check and update) build on all of
 //! this, and write the lock file only when its text changes. No command calls them yet.
@@ -32,6 +32,7 @@ mod resolve;
 mod shared_formats;
 mod sources;
 mod store;
+mod tree_write;
 mod validate;
 
 pub use constraint::is_exact_constraint;
@@ -75,5 +76,5 @@ pub use sources::{
     SourcesFile, UsedBy, read_provider_set, read_provider_set_file, read_sources,
     read_sources_file,
 };
-pub use store::{ObjectState, StoreError, capture, verify_object};
+pub use store::{ObjectState, StoreError, capture, copy_object, verify_object};
 pub use validate::{Diagnostic, Rule, Severity, validate_manifest, validate_metadata};
